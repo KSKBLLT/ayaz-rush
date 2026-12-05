@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { box, cyl, cone, ball, ico, octa, torus, prism, put, merge, flat } from './geo.js';
+import { box, cyl, cone, ball, octa, torus, put, merge } from './geo.js';
+import { kit } from './kit.js';
 
 // A prop is { lit, glow, lights } in local space with the origin on the ground.
 // lit takes scene light, glow is unlit (windows, bulbs), lights are soft halos.
@@ -7,42 +8,16 @@ const WARM = [1, 0.78, 0.42];
 export const BULBS = [0xff4b3a, 0xffc531, 0xfff3dc];
 const bulbRGB = BULBS.map((h) => new THREE.Color(h)).map((c) => [c.r * 1.2 + 0.1, c.g * 1.2 + 0.1, c.b * 1.2 + 0.1]);
 
-export function spruce(h = 9, r = 2.3) {
-  const parts = [put(cyl(0.2, 0.32, h * 0.24, 5, 0x3d2a24, 0x5a3b2c), 0, h * 0.12, 0)];
-  const n = 5;
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const hh = h * 0.36 * (1 - 0.3 * t);
-    const tier = cone(r * (1 - 0.74 * t), hh, 7, 0x143c3e, i > 1 ? 0xdcebf2 : 0x8fb9b4);
-    parts.push(put(tier, 0, h * (0.3 + 0.6 * t), 0, 0, i * 0.5, 0));
-  }
-  return { lit: merge(parts) };
-}
+// Trees, rocks, snowmen, lamps, log houses and trimmings are models of the
+// Kenney Holiday Kit; people, kickers, the yurt and everything Kazakh are
+// built here from boxes.
+const GOLD = (h) => (h >> 16) === 0xff; // the kit keeps pure 0xff red for glass, stars and gold baubles
 
-export function rock(s = 1) {
-  const g = ico(1, 0x23263f, 0x6f789e); // dark against the snow: a rock must be seen early
-  put(g, 0, 0.55 * s, 0, 0.3, 0.7, 0.1, 1.25 * s, 0.85 * s, 1.05 * s);
-  return { lit: flat(g) };
-}
-
-// White on white would vanish, so the snowman wears loud things: a red
-// bucket, a gold scarf, and a blue shade on its lower half.
-export function snowman() {
-  const parts = [
-    put(ball(0.72, 0x8fa6dc, 0xffffff), 0, 0.6, 0),
-    put(ball(0.52, 0xa9bbe6, 0xffffff), 0, 1.5, 0),
-    put(ball(0.37, 0xc3d0ee, 0xffffff), 0, 2.2, 0),
-    put(cone(0.09, 0.45, 5, 0xff7a1a), 0, 2.2, 0.5, Math.PI / 2),
-    put(box(0.08, 0.08, 0.05, 0x1b1b2a), -0.13, 2.32, 0.33),
-    put(box(0.08, 0.08, 0.05, 0x1b1b2a), 0.13, 2.32, 0.33),
-    put(cyl(0.4, 0.46, 0.2, 8, 0xffc531), 0, 1.92, 0),
-    put(box(0.16, 0.5, 0.1, 0xffc531), 0.2, 1.62, 0.42),
-    put(cyl(0.27, 0.34, 0.42, 8, 0xb1302a, 0xe23b2e), 0, 2.68, 0, 0, 0, 0.12),
-    put(cyl(0.04, 0.04, 0.9, 4, 0x4a2f25), -0.75, 1.6, 0, 0, 0, 1.0),
-    put(cyl(0.04, 0.04, 0.9, 4, 0x4a2f25), 0.75, 1.6, 0, 0, 0, -1.0),
-  ];
-  return { lit: merge(parts) };
-}
+// name: a kit model; h: its height on the piste in metres
+export const tree = (name, h) => ({ lit: kit(name, h / 1.92).lit });
+// s: metres per kit unit
+export const model = (name, s) => ({ lit: kit(name, s).lit });
+export const snowman = () => ({ lit: kit('snowman-hat', 2.1).lit });
 
 // orange safety net across part of the piste; low enough to hop over
 export function fence(w = 6) {
@@ -52,48 +27,53 @@ export function fence(w = 6) {
 }
 
 export function lamp() {
-  const lit = merge([
-    put(cyl(0.07, 0.1, 4.2, 5, 0x171a46, 0x2a2f7a), 0, 2.1, 0),
-    put(box(0.9, 0.07, 0.07, 0x2a2f7a), 0.4, 4.15, 0),
-    put(cone(0.3, 0.22, 6, 0xf4f8ff), 0.8, 4.12, 0),
-  ]);
-  const glow = put(octa(0.2, 0xffe2a0), 0.8, 3.86, 0);
-  return { lit, glow, lights: [[0.8, 3.86, 0, 5.5, ...WARM]], pool: [0.8, 0, 4.6] };
+  const { lit, glow } = kit('lantern', 2.5, GOLD);
+  glow.computeBoundingBox();
+  const y = (glow.boundingBox.min.y + glow.boundingBox.max.y) / 2;
+  return { lit, glow, lights: [[0, y, 0, 5.5, ...WARM]], pool: [0, 0, 4.6] };
 }
 
-export function chalet(wall = 0x8a5a3c) {
+// A log house put together from the kit's wall, corner and roof pieces on
+// their one-cell grid: two cells wide, two deep, gable and door to the piste.
+// It stands on a stone plinth built here, because the slope is never level.
+const S = 2.7; // metres per cell
+const BASE = 0.5;
+// k: 1 or -1, the side the door and the chimney are on
+export function chalet(k = 1) {
+  const deck = 1.25 * S + 0.9; // middle of the porch boards in front of the wall
   const lit = [
-    put(box(6.4, 0.5, 5.4, 0x6b6880, 0x8a879c), 0, 0.25, 0),
-    put(box(6, 3, 5, wall, 0xb07a52), 0, 1.9, 0),
-    put(prism(6.2, 2.3, 5.2, 0x5a3b2c, 0x7a5236), 0, 3.4, 0),
-    put(prism(7.4, 2.75, 6.2, 0xdfe8ff, 0xffffff), 0, 3.42, -0.05),
-    put(box(1.1, 2, 0.12, 0xb1302a, 0xe23b2e), 0, 1.5, 2.52),
-    put(torus(0.28, 0.08, 0x2f8f5a), 0, 2.0, 2.62),
-    put(box(0.8, 1.6, 0.8, 0x8f4a3c, 0xa85a48), 1.7, 5.2, -1.2),
-    put(box(1.0, 0.22, 1.0, 0xffffff), 1.7, 6.1, -1.2),
-    put(box(2.2, 0.16, 1.4, 0xdfe8ff, 0xffffff), 0, 0.56, 3.1),
+    put(box(2.5 * S, 1.3, 2.5 * S + 1.8, 0x6b6880, 0x8a879c), 0, BASE - 0.65, 0.9),
+    put(box(2.5 * S + 0.3, 0.12, 1.9, 0xdfe8ff, 0xffffff), 0, BASE + 0.02, deck),
   ];
   const glow = [];
-  const lights = [];
-  const win = (x, y, z, ry) => {
-    glow.push(put(box(0.95, 0.95, 0.08, 0xffb84d, 0xffe9a8), x, y, z, 0, ry));
-    lit.push(put(box(1.15, 0.1, 0.14, 0x5a3b2c), x, y - 0.52, z, 0, ry));
-    lit.push(put(box(0.07, 0.95, 0.12, 0x5a3b2c), x, y, z, 0, ry));
+  // a piece in cell (cx, cz), y cells up, turned q quarter turns: 0 faces the piste, 1 the right
+  const add = (name, cx, cz, q = 0, y = 0) => {
+    const at = [cx * S, BASE + y * S, cz * S, 0, (q * Math.PI) / 2];
+    lit.push(put(kit(name, S).lit, ...at));
+    // the kit leaves windows open, so a lit pane goes behind the glazing bars
+    const pane = name.includes('window') ? [0.44, 0.44, 0.6] : name.includes('door') ? [0.5, 0.8, 0.4] : null;
+    if (pane) glow.push(put(put(box(pane[0] * S, pane[1] * S, 0.05, 0xffb84d, 0xffe9a8), 0, pane[2] * S, 0.6 * S - 0.03), ...at));
   };
-  win(-1.9, 2.1, 2.52, 0);
-  win(1.9, 2.1, 2.52, 0);
-  win(-3.02, 2.1, 0.4, Math.PI / 2);
-  win(3.02, 2.1, 0.4, Math.PI / 2);
-  lights.push([-1.9, 2.1, 2.8, 5.5, ...WARM], [1.9, 2.1, 2.8, 5.5, ...WARM]);
-  // garland along the gable facing the piste
+  add('cabin-window-a', -0.5 * k, 0.5);
+  add('cabin-door-rotate', 0.5 * k, 0.5);
+  for (const [cx, cz, q] of [[0.5, 0.5, 1], [-0.5, 0.5, 3]]) add('cabin-window-a', cx, cz, q);
+  for (const [cx, cz, q] of [[0.5, -0.5, 1], [-0.5, -0.5, 3], [0.5, -0.5, 2], [-0.5, -0.5, 2]]) add('cabin-wall', cx, cz, q);
+  for (const [cx, cz, q] of [[-0.5, 0.5, 0], [0.5, 0.5, 1], [0.5, -0.5, 2], [-0.5, -0.5, 3]]) add('cabin-corner-logs', cx, cz, q);
+  // each gable is two half pieces; the mirrored half is the same piece turned round in the next cell
+  for (const [cx, cz, q] of [[0.5, 0.5, 0], [-0.5, 1.5, 2], [-0.5, -0.5, 2], [0.5, -1.5, 0]]) add('cabin-wall-roof', cx, cz, q, 1);
+  for (const cz of [0.5, -0.5]) for (const sx of [1, -1]) add(cz < 0 && sx === k ? 'cabin-roof-snow-chimney' : 'cabin-roof-snow', 0.5 * sx, cz, sx > 0 ? 0 : 2, 1);
+  // on the porch: a bench under the window, parcels by the door
+  lit.push(put(kit('bench', 1.5).lit, -0.5 * k * S, BASE + 0.08, deck - 0.2));
+  lit.push(put(kit('present-a-cube', 1.5).lit, 1.02 * k * S, BASE + 0.08, deck, 0, 0.5), put(kit('present-b-rectangle', 1.3).lit, 0.86 * k * S, BASE + 0.08, deck + 0.55, 0, -0.3));
+  const lights = [[-0.5 * k * S, BASE + 0.6 * S, S + 0.5, 5.5, ...WARM]];
+  // garland under the eaves of the gable facing the piste
   for (let i = 0; i <= 10; i++) {
-    const t = i / 10;
-    const x = -3.6 + 7.2 * t;
-    const y = 3.45 + 2.7 * (1 - Math.abs(t * 2 - 1)) - 0.1;
-    glow.push(put(octa(0.13, BULBS[i % 3]), x, y, 3.08));
-    lights.push([x, y, 3.1, 1.5, ...bulbRGB[i % 3]]);
+    const u = (i / 5 - 1) * 1.2;
+    const p = [u * S, BASE + (1.93 - Math.abs(u)) * S, 1.2 * S + 0.1];
+    glow.push(put(octa(0.13, BULBS[i % 3]), ...p));
+    lights.push([...p, 1.5, ...bulbRGB[i % 3]]);
   }
-  return { lit: merge(lit), glow: merge(glow), lights, porch: [0, 0.7, 3.3], chimney: [1.7, 6.3, -1.2], pool: [0, 5.2, 5.2] };
+  return { lit: merge(lit), glow: merge(glow), lights, porch: [0.5 * k * S, BASE + 0.3, deck], chimney: [0.7 * k * S, BASE + 2.32 * S, -0.5 * S], pool: [0, S + 2.6, 5.2] };
 }
 
 export function yurt() {
@@ -153,15 +133,8 @@ export function npc(kind = 0, coatIdx = 0, small = false) {
   return g;
 }
 
-export function giftGeo(body = 0xe23b2e, ribbon = 0xffc531) {
-  return merge([
-    box(0.5, 0.5, 0.5, body),
-    box(0.52, 0.52, 0.12, ribbon),
-    box(0.12, 0.52, 0.52, ribbon),
-    put(ball(0.1, ribbon), -0.09, 0.3, 0),
-    put(ball(0.1, ribbon), 0.09, 0.3, 0),
-  ]);
-}
+// the parcel that flies to a house, centred on its middle
+export const giftGeo = () => kit('present-b-cube', 1.15).lit.translate(0, -0.27, 0);
 
 // A chocolate chip cookie, face to the rider.
 export function cookieGeo() {
@@ -212,19 +185,35 @@ export function flag() {
   return { lit: merge([put(cyl(0.07, 0.09, 5, 5, 0x171a46), 0, 2.5, 0), put(box(1.3, 0.8, 0.06, 0xe23b2e), 0.68, 4.5, 0), put(box(1.3, 0.2, 0.07, 0xffc531), 0.68, 4.5, 0)]) };
 }
 
+// The tree at the finish: the kit's decorated one, 17 m tall, with a garland
+// of bulbs wound round its own outline.
 export function bigTree() {
-  const base = spruce(17, 4.6);
-  const glow = [put(octa(0.55, 0xffe27a), 0, 17.9, 0, 0, 0, 0, 1, 1.5, 0.5), put(octa(0.55, 0xffe27a), 0, 17.9, 0, 0, 0, Math.PI / 2, 1, 1.5, 0.5)];
-  const lights = [[0, 17.9, 0, 14, 1, 0.9, 0.5]];
+  const H = 17;
+  const { lit, glow: star } = kit('tree-decorated-snow', H / 2.29, GOLD);
+  const pos = lit.attributes.position;
+  const prof = new Float32Array(18); // widest point of each band of height
+  for (let i = 0; i < pos.count; i++) {
+    const b = Math.min(17, Math.floor((pos.getY(i) / H) * 18));
+    prof[b] = Math.max(prof[b], Math.hypot(pos.getX(i), pos.getZ(i)));
+  }
+  const glow = [star];
+  const lights = [[0, H - 0.6, 0, 14, 1, 0.9, 0.5]];
   for (let i = 0; i < 46; i++) {
     const t = i / 45;
     const a = t * Math.PI * 9;
-    const r = 4.3 * (1 - t * 0.86) + 0.15;
-    const p = [Math.sin(a) * r, 4.2 + t * 12.6, Math.cos(a) * r];
+    const y = H * (0.2 + t * 0.62);
+    const r = prof[Math.floor((y / H) * 18)] * 0.86 + 0.2;
+    const p = [Math.sin(a) * r, y, Math.cos(a) * r];
     glow.push(put(octa(0.2, BULBS[i % 3]), ...p));
     lights.push([...p, 2.2, ...bulbRGB[i % 3]]);
   }
-  return { lit: base.lit, glow: merge(glow), lights, pool: [0, 0, 11] };
+  const gifts = ['present-a-cube', 'present-b-rectangle', 'present-a-round', 'present-b-cube'];
+  const heap = [lit];
+  for (let i = 0; i < 9; i++) {
+    const a = i * 0.7 + 0.2;
+    heap.push(put(kit(gifts[i % 4], 2.4 + (i % 3) * 0.5).lit, Math.sin(a) * (3.6 + (i % 2) * 1.1), 0.25, Math.cos(a) * (3.6 + (i % 2) * 1.1), 0, a * 2.3));
+  }
+  return { lit: merge(heap), glow: merge(glow), lights, pool: [0, 0, 11] };
 }
 
 export function pylon() {

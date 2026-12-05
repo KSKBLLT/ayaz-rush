@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "esbuild src/main.js --bundle --format=iife --minify --alias:three=./vendor/three.module.min.js --outfile=game.js",
+    "kit": "node scripts/kit.mjs",
     "dev": "esbuild src/main.js --bundle --format=iife --sourcemap --alias:three=./vendor/three.module.min.js --outfile=game.js --watch --servedir=."
   },
   "devDependencies": {

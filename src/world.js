@@ -61,17 +61,21 @@ export class World {
     this.matRamp = toon({ vertexColors: true, side: THREE.DoubleSide });
     this.matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.proto = {
-      spruce: [P.spruce(9, 2.3), P.spruce(12, 2.7), P.spruce(7, 2.1)],
-      tree: P.spruce(5.4, 1.5),
-      rock: P.rock(1),
+      spruce: [P.tree('tree-snow-a', 9), P.tree('tree-snow-b', 12), P.tree('tree-snow-c', 7), P.tree('tree', 8)],
+      tree: P.tree('tree-snow-c', 5.4),
+      rock: P.model('rocks-small', 1.6),
+      rocks: [P.model('rocks-small', 1.5), P.model('rocks-medium', 1.4), P.model('rocks-large', 1.2)],
       snowman: P.snowman(),
       fence: { 6: P.fence(6), 7: P.fence(7) },
       lamp: P.lamp(),
-      chalet: [P.chalet(0x8a5a3c), P.chalet(0x9a4a3a), P.chalet(0x6f6a8a)],
+      chalet: [P.chalet(1), P.chalet(-1)],
       yurt: P.yurt(),
       pylon: P.pylon(),
       cabin: P.cabin(),
       bigTree: P.bigTree(),
+      deer: P.model('reindeer', 1.9),
+      guard: P.model('nutcracker', 2.6),
+      sled: P.model('sled', 2),
       cookie: P.cookieGeo(),
       flag: P.flag(),
       gift: P.giftGeo(),
@@ -205,7 +209,7 @@ export class World {
     for (let k = 0; k < (zone === 0 ? 7 : 2); k++) {
       const side = r.chance(0.5) ? 1 : -1;
       const d = d0 + r.range(0, CHUNK);
-      place(this.proto.rock, X(side * (halfWidth(d) + r.range(4, 40)), d), d, r.range(0, 6), r.range(1, 2.6), 0.2);
+      place(r.pick(this.proto.rocks), X(side * (halfWidth(d) + r.range(4, 40)), d), d, r.range(0, 6), r.range(1, 2.6), 0.2);
     }
     place(this.proto.lamp, X(-(halfWidth(d0 + 20) + 4.5), d0 + 20), d0 + 20, 0);
     place(this.proto.lamp, X(halfWidth(d0 + 60) + 4.5, d0 + 60), d0 + 60, Math.PI);
@@ -452,6 +456,10 @@ export class World {
     place(this.proto.chalet[0], 13, d0 + 58, -0.9);
     place(this.proto.chalet[1], -15, d0 + 30, 0.8);
     place(this.proto.yurt, 15, d0 + 28, -0.9);
+    for (const side of [-1, 1]) place(this.proto.guard, side * (halfWidth(d0) + 1.2), d0 + 2.5, side * -0.5);
+    place(this.proto.deer, -5.2, d0 + 90, 2.5);
+    place(this.proto.deer, -7.4, d0 + 92.5, 2.9);
+    place(this.proto.sled, -6.8, d0 + 95.5, 2.7);
     for (let k = 0; k < 16; k++) {
       const side = k % 2 ? 1 : -1;
       const d = d0 + 8 + k * 4.2;
