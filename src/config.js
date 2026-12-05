@@ -21,6 +21,8 @@ export const PHYS = {
 // The stick direction in the air picks the trick: eight directions, eight
 // tricks, counted anticlockwise from "right". kind: 0 spin, 1 flip, 2 off-axis.
 // axis is the rotation axis in rider space; +x tips the head back, +y turns left.
+// The last two are not on the stick: a full circle of it in the air gives one,
+// by the way the circle was drawn. They tumble twice around a wandering axis.
 export const TRICKS = [
   { id: 'spinR', kind: 0, axis: [0, -1, 0] },
   { id: 'cork', kind: 2, axis: [1, -1, 0.35] },
@@ -30,11 +32,15 @@ export const TRICKS = [
   { id: 'misty', kind: 2, axis: [-1, 1, 0.35] },
   { id: 'front', kind: 1, axis: [-1, 0, 0] },
   { id: 'under', kind: 2, axis: [-1, -1, -0.35] },
+  { id: 'kuyin', kind: 3, axis: [0, -1, 0] },
+  { id: 'boran', kind: 3, axis: [0, 1, 0] },
 ];
+export const SUPER_CW = 8;
+export const SUPER_CCW = 9;
 
 export const TRICK = {
-  dur: [0.4, 0.5, 0.56], // seconds for one turn, by kind
-  pts: [250, 350, 450], // by kind
+  dur: [0.4, 0.5, 0.56, 0.82], // seconds for the whole trick, by kind
+  pts: [250, 350, 450, 1000], // by kind
   grab: 150, // added when the grab is held through the trick
   repeat: [1, 0.5, 0.25], // share of the points for the 1st, 2nd, 3rd use in one flight
   variety: [0, 0, 300, 700, 1200, 1800, 2500, 3300, 4200], // landing bonus by different tricks in the flight
@@ -52,6 +58,7 @@ export const SCORE = {
   gift: 100,
   nearMiss: 80,
   jumpOver: 120,
+  escape: 1500, // the avalanche came close and was left behind
   timeBonus: 40, // per second left on the clock
 };
 
@@ -61,6 +68,31 @@ export const SWAG = {
   gain: { trick: 0.08, gift: 0.04, near: 0.05, over: 0.07 },
 };
 
+// The avalanche follows the rider at a share of the zone speed. Riding at
+// pace opens the gap, braking and falls close it. All distances in metres.
+export const AVAL = {
+  start: 75, // gap at the start of a run
+  max: 95, // it never falls further behind than this
+  warn: 55, // the HUD shows it from here
+  hot: 22,
+  hold: 330, // delivery: it stays put until the lesson stretch is over,
+  holdMax: 22, // or until this many seconds have passed
+  holdT: 7, // other modes: seconds before it moves
+  pace: [0.9, 0.99], // delivery: share of the zone speed at the start and at the finish
+  freePace: [0.9, 1.22, 9000], // free ride: from, to, over this many metres
+  bell: 60, // the bell pickup throws it back this far
+};
+
+// Pickups the shop adds to the piste. Milk is there from the first run.
+export const BONUSES = [
+  { id: 'milk', price: 0 },
+  { id: 'magnet', price: 40 },
+  { id: 'x2', price: 90 },
+  { id: 'samovar', price: 160 },
+  { id: 'bell', price: 240 },
+];
+export const TURBO = { time: 4.5, speed: 1.3 };
+
 export const ZONES = [
   { id: 'talgar', from: 0, base: 22 },
   { id: 'shym', from: 1200, base: 24.5 },
@@ -69,8 +101,8 @@ export const ZONES = [
 
 // quota: gifts to hand out on the delivery run; a trick off a kicker sends one
 export const MODES = {
-  delivery: { len: 3680, time: 180, palette: 'dusk', quota: 25, ranks: [30000, 90000, 200000, 400000] },
-  free: { len: Infinity, time: 0, palette: 'day', ranks: [50000, 150000, 400000, 1000000] },
+  delivery: { len: 3680, time: 180, palette: 'night', quota: 25, aval: true, ranks: [30000, 90000, 200000, 400000] },
+  free: { len: Infinity, time: 0, palette: 'day', aval: true, ranks: [50000, 150000, 400000, 1000000] },
   trick: { len: Infinity, time: 90, palette: 'night', ranks: [30000, 90000, 200000, 400000] },
 };
 export const MODE_IDS = ['delivery', 'free', 'trick'];
@@ -88,18 +120,18 @@ export const PALETTES = {
     top: 0x1f4f9c, mid: 0x86bfdc, horizon: 0xffc98c, fog: 0xecd6cc, disc: 0xfff2c4,
     sun: 0xffe2b8, sunI: 2.1, sunDir: [-0.6, 0.42, -0.5],
     hemiSky: 0x8cbdee, hemiGround: 0x7fa0d0, hemiI: 1.6,
-    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 0,
+    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 0, rim: 0xa8824e, pool: 0.4,
   },
   night: {
     top: 0x050d2a, mid: 0x103064, horizon: 0x2c6592, fog: 0x1d4170, disc: 0xf2f6ff,
     sun: 0xbfd8ff, sunI: 1.2, sunDir: [0.45, 0.6, -0.4],
     hemiSky: 0x4f7fd8, hemiGround: 0x2a4a80, hemiI: 1.35,
-    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 1,
+    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 1, rim: 0x6f95e0, pool: 0.9,
   },
   day: {
     top: 0x2f7fe0, mid: 0x8fcaf5, horizon: 0xe3f2ff, fog: 0xd9ebf9, disc: 0xffffff,
     sun: 0xfff4dc, sunI: 2.2, sunDir: [0.5, 0.75, -0.3],
     hemiSky: 0x8fbfff, hemiGround: 0xc8dcf5, hemiI: 1.6,
-    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 0,
+    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 0, rim: 0x7c7c74, pool: 0,
   },
 };

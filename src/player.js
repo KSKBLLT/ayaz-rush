@@ -43,6 +43,7 @@ export class Player {
     this.onRamp = null;
     this.brake = 0;
     this.crouch = 0;
+    this.dive = false;
   }
 
   // On a kicker the press is held for the lip; on flat snow it is a hop.
@@ -60,11 +61,29 @@ export class Player {
     return true;
   }
 
-  // n is an index into TRICKS
+  // seconds until the snow, by stepping the arc ahead
+  timeToLand() {
+    const g = this.ramp ? PHYS.airGravity : PHYS.gravity;
+    for (let s = 0.04; s < 4; s += 0.04) {
+      if (this.y + this.vy * s - 0.5 * g * s * s <= groundY(this.x + this.vx * s, this.d + this.v * s)) return s;
+    }
+    return 4;
+  }
+
+  // A trick that cannot be brought round before the snow does not start.
+  // A late press near the ground is a slip of the thumb, not a wish to fall.
+  canStart(n) {
+    return this.timeToLand() >= TRICK.dur[TRICKS[n].kind] * TRICK.landGrace + 0.06;
+  }
+
+  // n is an index into TRICKS. A circle trick takes over whatever is turning.
   tryTrick(n) {
     if (this.grounded || this.crashT > 0) return;
-    if (this.trick) this.queued = n;
-    else this.start(n);
+    const circle = TRICKS[n].kind === 3;
+    if (this.trick && !circle) return void (this.queued = n);
+    if (!this.canStart(n)) return;
+    if (circle) this.queued = -1;
+    this.start(n);
   }
 
   start(n) {
@@ -139,7 +158,11 @@ export class Player {
     const u = this.x - centerX(this.d);
     const hw = halfWidth(this.d);
     this.offPiste = Math.abs(u) > hw + 0.5;
-    const lim = hw + 3.5; // houses and lamp posts stand just beyond this
+    // The bank leans the rider back to the piste before the hard stop:
+    // houses and lamp posts stand just beyond it.
+    const over = Math.abs(u) - (hw + 1);
+    if (over > 0) this.vx -= Math.sign(u) * over * 60 * dt;
+    const lim = hw + 4;
     if (Math.abs(u) > lim) {
       this.x = centerX(this.d) + Math.sign(u) * lim;
       this.vx = 0;
@@ -187,11 +210,19 @@ export class Player {
       this.vy -= (this.ramp ? PHYS.airGravity : PHYS.gravity) * dt;
       this.y += this.vy * dt;
       const tr = this.trick;
+      // with no trick turning, the stick held up is a tuck: speed for the landing
+      this.dive = !tr && sy > 0.3 && this.crashT <= 0;
+      if (this.dive) this.v = damp(this.v, base * (1 + PHYS.accelBoost * sy), 1.4, dt);
       if (tr) {
         tr.t += dt;
         tr.grab ||= this.grabHeld;
         const p = Math.min(1, tr.t / tr.dur);
-        this.angle = ease(p) * TAU;
+        if (TRICKS[tr.n].kind === 3) {
+          // two turns while the axis itself walks a circle
+          const a = p * TAU * AXES[tr.n][1];
+          this.axis = [Math.cos(a) * 0.62, AXES[tr.n][1] * 0.78, Math.sin(a) * 0.62];
+          this.angle = ease(p) * TAU * 2;
+        } else this.angle = ease(p) * TAU;
         if (p >= 1) this.finishTrick();
       }
       this.grabbing = this.grabHeld && this.airT > 0.12;
@@ -211,7 +242,7 @@ export class Player {
     if (this.queued >= 0) {
       const q = this.queued;
       this.queued = -1;
-      this.start(q);
+      if (this.canStart(q)) this.start(q);
     }
   }
 
@@ -219,6 +250,7 @@ export class Player {
     this.y = gy;
     this.grounded = true;
     this.grabbing = false;
+    this.dive = false;
     const tr = this.trick;
     let bail = false;
     this.queued = -1;

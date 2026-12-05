@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PALETTES } from './config.js';
 import { cone, put, merge, flat } from './geo.js';
-import { toon, noInk } from './post.js';
+import { toon, noInk, LOOK } from './post.js';
 import { rng } from './util.js';
 
 const raw = (hex, v = new THREE.Vector3()) => v.set(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
@@ -108,6 +108,8 @@ export class Sky {
     this.dir.set(...A.sunDir).lerp(va.set(...B.sunDir), t).normalize();
     this.uni.uSunDir.value.copy(this.dir);
     this.stars.material.opacity = A.stars + (B.stars - A.stars) * t;
+    mixCol('rim', LOOK.uRim.value);
+    LOOK.uPoolI.value = A.pool + (B.pool - A.pool) * t;
   }
 
   // focus is the point the shadows are centred on (a little ahead of the rider)

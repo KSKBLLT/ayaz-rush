@@ -81,6 +81,7 @@ export class AudioEngine {
     };
     this.carve = loop('bandpass', 1400, 0.7);
     this.wind = loop('lowpass', 420, 0.3);
+    this.roar = loop('lowpass', 150, 0.9);
   }
 
   get now() {
@@ -172,6 +173,12 @@ export class AudioEngine {
     this.wind.g.gain.setTargetAtTime(speedN * speedN * (grounded ? 0.22 : 0.4), t, 0.15);
     this.wind.fl.frequency.setTargetAtTime(300 + speedN * 700, t, 0.2);
   }
+  // the avalanche: 0 far away, 1 on the heels
+  rumble(n) {
+    if (!this.ctx) return;
+    this.roar.g.gain.setTargetAtTime(n * n * 0.9, this.now, 0.12);
+    this.roar.fl.frequency.setTargetAtTime(110 + n * 260, this.now, 0.2);
+  }
   silenceRide() {
     if (!this.ctx) return;
     this.carve.g.gain.setTargetAtTime(0, this.now, 0.1);
@@ -228,6 +235,21 @@ const SFX = {
     A.osc('square', mtof(m), t + 0.05, 0.14, 0.1, { rev: 0.3 });
     A.osc('square', mtof(m + 7), t + 0.09, 0.16, 0.08, { rev: 0.3 });
     A.noise(t, 0.12, 0.12, { type: 'highpass', f: 5000 });
+  },
+  // a circle trick: a rising sweep and a bright chord on top
+  circle: (A, t) => {
+    A.noise(t, 0.5, 0.2, { f: 500, f2: 7000, q: 1.4 });
+    [0, 7, 12, 16, 19].forEach((n, i) => A.osc('square', mtof(69 + n), t + 0.1 + i * 0.05, 0.3, 0.09, { rev: 0.4 }));
+    A.osc('sine', 110, t + 0.1, 0.4, 0.35, { f2: 55 });
+  },
+  alarm: (A, t) => [0, 1, 2].forEach((i) => A.osc('square', 520, t + i * 0.16, 0.1, 0.14, { f2: 390 })),
+  quest: (A, t) => {
+    [0, 5, 9, 12, 17].forEach((n, i) => A.bell(t + i * 0.07, 79 + n, 0.16, 0.7));
+    A.jingle(t + 0.3, 0.25);
+  },
+  letter: (A, t) => {
+    A.noise(t, 0.12, 0.2, { f: 2400, f2: 900, q: 2 });
+    A.bell(t + 0.08, 86, 0.14, 0.4);
   },
   whoosh: (A, t) => A.noise(t, 0.3, 0.16, { f: 700, f2: 2400, q: 2 }),
   land: (A, t, big) => {

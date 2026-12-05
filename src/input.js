@@ -2,11 +2,17 @@ import { clamp } from './util.js';
 
 // One finger is a floating joystick: sideways steers, up speeds up, down
 // brakes. A second finger (or a quick tap) jumps, and held in the air it grabs.
-// In the air the stick picks tricks: every new direction is a new trick.
-// Keyboard: WASD or arrows for the stick, Space to jump and to grab.
+// In the air the stick picks tricks: every new direction is a new trick, and
+// a full circle of the stick is a trick of its own.
+// Keyboard: WASD or arrows for the stick, Space to jump and to grab; four
+// arrows tapped round the clock are the circle.
+import { SUPER_CW, SUPER_CCW } from './config.js';
+
 const DIR = { KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0], KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1] };
 const SETTLE = 60; // ms to wait for a second key, so two keys make a diagonal
 const octant = (x, y) => (Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8;
+const QUAD = { 1: 0, 256: 1, '-1': 2, '-256': 3 }; // right, up, left, down
+const CIRCLE = Math.PI * 1.7; // the sweep that counts as a full circle
 
 export class Input {
   constructor(el, viz) {
@@ -20,6 +26,10 @@ export class Input {
     this.tapped = new Set(); // and those pressed since the last trick, held or not
     this.trickAt = 0;
     this.oct = -1; // the stick direction that already gave its trick
+    this.sweep = 0; // angle the stick has turned one way, radians
+    this.sweepA = null;
+    this.sweepT = 0;
+    this.taps = []; // last arrow taps in the air: [quadrant, time]
     this.air = false;
     this.ptr = new Map();
     this.stickId = null;
@@ -91,6 +101,7 @@ export class Input {
           this.fresh.add(e.code);
           this.tapped.add(e.code);
           this.trickAt = performance.now() + SETTLE;
+          this.tapCircle(QUAD[DIR[e.code][0] + DIR[e.code][1] * 256]);
         }
       }
       if (e.code === 'Space') this.events.push({ type: 'jump' });
@@ -111,6 +122,22 @@ export class Input {
     v.firstElementChild.style.transform = `translate(${p.x - p.ox}px, ${p.y - p.oy}px)`;
   }
 
+  // four taps that walk round the clock inside a second
+  tapCircle(q) {
+    const now = performance.now();
+    const T = this.taps;
+    T.push([q, now]);
+    if (T.length > 4) T.shift();
+    if (T.length < 4 || now - T[0][1] > 1000) return;
+    const step = (T[1][0] - T[0][0] + 4) % 4;
+    if (step !== 1 && step !== 3) return;
+    for (let i = 2; i < 4; i++) if ((T[i][0] - T[i - 1][0] + 4) % 4 !== step) return;
+    this.taps = [];
+    this.tapped.clear();
+    this.trickAt = 0;
+    this.events.push({ type: 'trick', n: step === 1 ? SUPER_CCW : SUPER_CW });
+  }
+
   // The game says when the rider leaves the snow. What was held before that
   // moment is steering, not a trick: only a new press or a new direction counts.
   setAir(air) {
@@ -119,6 +146,9 @@ export class Input {
     this.fresh.clear();
     this.tapped.clear();
     this.trickAt = 0;
+    this.taps = [];
+    this.sweep = 0;
+    this.sweepA = null;
     const s = this.touch;
     this.oct = air && s && Math.hypot(s.x, s.y) > 0.5 ? octant(s.x, s.y) : -1;
   }
@@ -153,7 +183,8 @@ export class Input {
       const s = this.touch;
       const m = s ? Math.hypot(s.x, s.y) : 0;
       if (m < 0.3) this.oct = -1;
-      else if (m > 0.55) {
+      this.circle(s, m);
+      if (m > 0.55) {
         // near the border of two directions nothing fires, or a shaky thumb would
         const a = Math.atan2(s.y, s.x) / (Math.PI / 4);
         const n = (Math.round(a) + 8) % 8;
@@ -168,12 +199,44 @@ export class Input {
     return ev;
   }
 
+  // The stick swept all the way round in one direction, without a stop.
+  circle(s, m) {
+    const now = performance.now();
+    if (m < 0.5) {
+      this.sweepA = null;
+      this.sweep = 0;
+      return;
+    }
+    const a = Math.atan2(s.y, s.x);
+    if (this.sweepA !== null) {
+      let da = a - this.sweepA;
+      if (da > Math.PI) da -= 2 * Math.PI;
+      if (da < -Math.PI) da += 2 * Math.PI;
+      // a turn the other way, or a pause, starts the count again
+      if ((da * this.sweep < 0 && Math.abs(da) > 0.15) || now - this.sweepT > 1300) {
+        this.sweep = 0;
+        this.sweepT = now;
+      }
+      if (!this.sweep) this.sweepT = now;
+      this.sweep += da;
+      if (Math.abs(this.sweep) >= CIRCLE) {
+        this.events.push({ type: 'trick', n: this.sweep > 0 ? SUPER_CCW : SUPER_CW });
+        this.sweep = 0;
+        this.oct = octant(s.x, s.y);
+      }
+    }
+    this.sweepA = a;
+  }
+
   reset() {
     this.events.length = 0;
     this.ptr.clear();
     this.fresh.clear();
     this.tapped.clear();
     this.trickAt = 0;
+    this.taps = [];
+    this.sweep = 0;
+    this.sweepA = null;
     this.stickId = null;
     this.touch = null;
     this.extraHold = 0;

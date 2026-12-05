@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { TRICK, SCORE, SWAG, PHYS } from './config.js';
-import { clamp, fmt } from './util.js';
-import { centerX, halfWidth, terrainY, groundY, nextRamp } from './course.js';
+import { TRICK, SCORE, SWAG, SUPER_CW, AVAL, ZONES, MODES, TURBO } from './config.js';
+import { clamp, lerp, fmt } from './util.js';
+import { centerX, halfWidth, terrainY, nextRamp } from './course.js';
 import { t } from './i18n.js';
 
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -21,6 +21,7 @@ export const rules = {
         this.audio.sfx('launch', q);
         this.shake = Math.max(this.shake, 0.3);
         if (q) {
+          if (q === 2) this.run.perfects++;
           this.hud.pop(t(q === 2 ? 'launch2' : 'launch1'), 'gold');
           this.comboAdd(q === 2 ? TRICK.perfectLaunch : TRICK.perfectLaunch / 2, false);
         }
@@ -32,13 +33,17 @@ export const rules = {
         const pts = Math.round((TRICK.pts[def.kind] + (grab ? TRICK.grab : 0)) * TRICK.repeat[Math.min(uses, 2)]);
         // only a new trick raises the multiplier: variety is what pays
         this.comboAdd(pts, uses === 0);
-        this.hud.pop(t('tk_' + def.id) + (grab ? ' + ' + t('t_grab') : ''), uses ? '' : 'gold', '+' + fmt(pts));
-        this.audio.sfx('trick', count);
-        this.gainSwag(SWAG.gain.trick);
+        const circle = def.kind === 3;
+        this.hud.pop(t('tk_' + def.id) + (grab ? ' + ' + t('t_grab') : ''), circle ? 'big gold' : uses ? '' : 'gold', '+' + fmt(pts));
+        this.audio.sfx(circle ? 'circle' : 'trick', count);
+        this.gainSwag(SWAG.gain.trick * (circle ? 2 : 1));
         R.bestTrick = Math.max(R.bestTrick, pts);
         R.tricks++;
+        if (circle) R.circles++;
+        if (grab) R.grabs++;
         R.firstTrick = true;
-        if (this.player.ramp) this.sendGift();
+        // a circle trick is worth two gifts
+        if (this.player.ramp) for (let k = 0; k < (circle ? 2 : 1); k++) this.sendGift();
       },
       land: (info) => {
         const p = this.player;
@@ -52,6 +57,7 @@ export const rules = {
         this.fx.puff(p.x, p.y, -p.d, 8 + big * 16, 0.6 + big * 0.6);
         this.shake = Math.max(this.shake, 0.25 + big * 0.5);
         const kinds = new Set(info.tricks).size;
+        this.run.bestLine = Math.max(this.run.bestLine, kinds);
         let pts = 0;
         if (info.airT > 0.55) pts += Math.round(info.airT * TRICK.airPerSec);
         if (info.grabT > 0.2) pts += Math.round(info.grabT * TRICK.grabPerSec);
@@ -130,13 +136,17 @@ export const rules = {
         const dx = Math.abs(p.x - c.x);
         const dd = Math.abs(p.d - c.d);
         if (dx < c.rx + 0.25 && dd < c.rd + 0.3 && hgt < c.h) {
-          if (p.invuln > 0) continue;
+          if (p.invuln > 0 && R.turbo <= 0) continue;
+          if (R.turbo > 0 && !c.mesh) continue; // the samovar run goes through what it cannot break
           if (c.mesh) {
             c.dead = true;
             c.mesh.visible = false;
             this.fx.puff(c.x, c.y + 1, -c.d, 26, 1.2);
           }
-          if (R.shield) {
+          if (R.turbo > 0) {
+            this.audio.sfx('smash');
+            this.addScore(SCORE.nearMiss);
+          } else if (R.shield) {
             R.shield = false;
             p.invuln = 0.9;
             this.audio.sfx('smash');
@@ -155,6 +165,7 @@ export const rules = {
             }
           } else if (dx < c.rx + 1.8 && p.grounded && p.v > 15) {
             this.comboAdd(SCORE.nearMiss, false); // keeps the chain alive, does not raise the multiplier
+            R.nears++;
             this.hud.pop(t('near'), '', '+' + SCORE.nearMiss);
             this.audio.sfx('near');
             this.gainSwag(SWAG.gain.near);
@@ -179,6 +190,7 @@ export const rules = {
         m.taken = dirty = true;
         chunk.cookieMesh.setMatrixAt(m.k, ZERO);
         R.cookies++;
+        R.cookiesAll++;
         this.addScore(SCORE.cookie);
         this.audio.sfx('cookie');
         this.fx.sparkle(m.x, m.y, -m.d, 1, 0.8, 0.45, 5, 0.7);
@@ -194,11 +206,57 @@ export const rules = {
         u.mesh.visible = false;
         if (u.type === 'milk') R.shield = true;
         else if (u.type === 'magnet') R.magnet = 10;
+        else if (u.type === 'samovar') R.turbo = TURBO.time;
+        else if (u.type === 'bell') this.aval.push(AVAL.bell);
         else R.x2 = 10;
         this.audio.sfx('power');
         this.hud.pop(t('i_' + u.type), 'gold');
         this.fx.sparkle(u.x, u.y, -u.d, 1, 0.85, 0.3, 24, 1.4);
       }
+    }
+  },
+
+  // The avalanche: where it is, what it does to the picture, and the catch.
+  chase(dt, zi) {
+    const A = this.aval;
+    if (!A.on) return;
+    const R = this.run;
+    const p = this.player;
+    const delivery = this.modeId === 'delivery';
+    const moving = delivery ? p.d > AVAL.hold || R.t > AVAL.holdMax : R.t > AVAL.holdT;
+    const F = AVAL.freePace;
+    const pace = delivery ? lerp(AVAL.pace[0], AVAL.pace[1], clamp(p.d / MODES.delivery.len, 0, 1)) : lerp(F[0], F[1], clamp(p.d / F[2], 0, 1));
+    if (moving && !R.chased) {
+      R.chased = true;
+      this.hud.zone(t('av_small'), t('av_big'));
+      this.audio.sfx('zone');
+    }
+    const gap = A.update(dt, p, moving ? ZONES[zi].base * pace : 0, this.camera);
+    const n = A.near;
+    this.audio.rumble(n);
+    if (n > 0.3) this.shake = Math.max(this.shake, (n - 0.3) * 0.6);
+    this.hud.avalanche(gap, gap < AVAL.warn, gap < AVAL.hot);
+    if (gap < AVAL.hot && !R.close) {
+      R.close = true;
+      this.hud.pop(t('av_close'), 'red');
+      this.audio.sfx('alarm');
+    }
+    // let it breathe down your neck and ride away: that is worth points
+    if (R.close && gap > AVAL.warn - 5) {
+      R.close = false;
+      R.escapes++;
+      this.comboAdd(SCORE.escape, false);
+      this.hud.pop(t('av_escape'), 'gold', '+' + fmt(SCORE.escape));
+      this.gainSwag(0.2);
+    }
+    if (gap <= 0) {
+      p.crash();
+      R.pot = R.mult = 0;
+      this.shake = 1.4;
+      this.audio.sfx('crash');
+      this.fx.puff(p.x, p.y, -p.d, 60, 2.4);
+      this.hud.flash();
+      this.finishRun('avalanche');
     }
   },
 
@@ -275,7 +333,7 @@ export const rules = {
       else if (d < 112 && p.grounded) h = t('h_jump' + k);
       else if (d < 200 && !p.grounded) h = t('h_trick' + k);
       else if (d >= 170 && d < 250) h = t('h_gift');
-      else if (d >= 250 && d < 420) h = t(p.grounded ? 'h_combo' + k : 'h_land');
+      else if (d >= 250 && d < 420) h = t((p.grounded ? 'h_combo' : 'h_circle') + k);
       else if (d >= 420 && d < 520) h = t('h_speed' + k);
       else if (d >= 520 && d < 640) h = t('h_goal', { q: R.quota });
       // first flight: time slows so there is room to try a trick
@@ -284,16 +342,6 @@ export const rules = {
     else if (R.t < 9) h = t('h_trick' + k);
     else if (R.t < 13) h = t(this.modeId === 'free' ? 'h_free' : 'h_trickmode');
     this.hud.hint(this.state === 'play' ? h : null);
-  },
-
-  // seconds until the rider touches the snow again, by stepping the arc ahead
-  timeToLand() {
-    const p = this.player;
-    const g = p.ramp ? PHYS.airGravity : PHYS.gravity;
-    for (let s = 0.05; s < 4; s += 0.05) {
-      if (p.y + p.vy * s - 0.5 * g * s * s <= groundY(p.x + p.vx * s, p.d + p.v * s)) return s;
-    }
-    return 4;
   },
 
   // Rides the course by itself. Runs only with ?auto in the address; it is
@@ -315,7 +363,8 @@ export const rules = {
     if (!p.grounded && !p.trick && p.airT > 0.1) {
       const n = AUTO_LINE[p.airTricks.length % AUTO_LINE.length];
       p.grabHeld = p.airTricks.length % 3 === 2;
-      if (this.timeToLand() > TRICK.dur[2] + 0.12) p.tryTrick(n);
+      // a circle trick now and then, when the flight is long enough for it
+      p.tryTrick(p.airTricks.length === 2 && p.timeToLand() > 1.1 ? SUPER_CW : n);
     }
   },
 };

@@ -54,7 +54,7 @@ const OBST = [
   ['snowman', 'tree', 'snowman'],
 ];
 
-export function planChunk(i, modeId, seed) {
+export function planChunk(i, modeId, seed, pool = ['milk']) {
   const kind = chunkKind(i, modeId, seed);
   const P = { i, kind, obstacles: [], ramps: [], houses: [], cookies: [], powerups: [] };
   const d0 = i * CHUNK;
@@ -103,7 +103,7 @@ export function planChunk(i, modeId, seed) {
     const u = r.range(-5, 5);
     P.ramps.push(kicker(u, d0 + 6, big));
     arc(P, u, d0 + 6 + (big ? 14 : 9), big);
-    if (big && r.chance(0.75)) P.powerups.push({ u, d: d0 + 46, h: 7, type: r.pick(['milk', 'magnet', 'x2']) });
+    if (big && r.chance(0.75)) P.powerups.push({ u, d: d0 + 46, h: 7, type: r.pick(pool) });
   } else {
     const prev = chunkKind(i - 1, modeId, seed);
     for (let s = 0; s < 2; s++) {
@@ -124,7 +124,7 @@ export function planChunk(i, modeId, seed) {
           break;
         }
       }
-      pattern[name](P, ds, r, diff, cookie, obst, type);
+      pattern[name](P, ds, r, diff, cookie, obst, type, pool);
     }
   }
 
@@ -190,9 +190,9 @@ const pattern = {
     obst(type(), u0 + 6.5, ds + 18);
     [0.5, 1.5, 2.1, 1.5, 0.5].forEach((h, k) => cookie(u0, ds + 12 + k * 3, h));
   },
-  power(P, ds, r, diff, cookie, obst) {
+  power(P, ds, r, diff, cookie, obst, type, pool) {
     const u0 = r.range(-7, 7);
-    P.powerups.push({ u: u0, d: ds + 18, h: 0.4, type: r.pick(['milk', 'magnet', 'x2']) });
+    P.powerups.push({ u: u0, d: ds + 18, h: 0.4, type: r.pick(pool) });
     obst('rock', u0 - 3.4, ds + 18);
     obst('rock', u0 + 3.4, ds + 18);
     for (let k = 0; k < 3; k++) cookie(u0, ds + 4 + k * 4);

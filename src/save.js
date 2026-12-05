@@ -1,5 +1,11 @@
+import { fillMailbox } from './quests.js';
+
 const KEY = 'ayaz-rush-v1';
-const DEF = { v: 2, cookies: 0, boards: ['classic'], board: 'classic', lang: 'ru', track: 0, mode: 'delivery', scores: { delivery: [], free: [], trick: [] } };
+// letters: the mailbox; done: letters fulfilled; bonus: pickups bought in the shop
+const DEF = {
+  v: 3, cookies: 0, boards: ['classic'], board: 'classic', lang: 'ru', track: 0, mode: 'delivery',
+  scores: { delivery: [], free: [], trick: [] }, letters: [], done: 0, mail: 0, runs: 0, bonus: ['milk'],
+};
 
 // localStorage can be blocked in an embedded frame; then the save lives in memory.
 export class Save {
@@ -10,13 +16,14 @@ export class Save {
       if (raw) {
         const old = JSON.parse(raw);
         this.data = { ...this.data, ...old, v: DEF.v };
-        // the track list changed: an older save starts on the new first track
-        if (old.v !== DEF.v) this.data.track = 0;
+        // the track list changed in v2: an older save starts on the new first track
+        if (!(old.v >= 2)) this.data.track = 0;
       }
       // saves from the first build counted mandarins
       if (this.data.mand) this.data.cookies += this.data.mand;
       delete this.data.mand;
     } catch {}
+    fillMailbox(this.data);
   }
   write() {
     try {

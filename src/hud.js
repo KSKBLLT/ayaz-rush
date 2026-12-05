@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
-import { fmt } from './util.js';
+import { fmt, clamp } from './util.js';
+import { AVAL } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -56,26 +57,36 @@ export class Menu {
       this.render();
     });
   }
-  set(items, sel = 0) {
+  // fresh: the rows slide in, one after another, the first time they are drawn
+  set(items, sel = 0, fresh = true) {
     this.items = items;
     this.sel = sel;
+    this.fresh = fresh;
     this.render();
   }
   render() {
     const rows = this.items.map((it, i) => {
-      const row = el('div', 'row' + (i === this.sel ? ' on' : '') + (it.main ? ' main' : ''), null, [el('span', '', it.label())]);
+      const cls = 'row' + (i === this.sel ? ' on' : '') + (it.main ? ' main' : '') + (it.cls ? ' ' + it.cls() : '') + (this.fresh ? ' in' : '');
+      const row = el('div', cls, null, [el('span', '', it.label())]);
       row.dataset.i = i;
+      row.style.setProperty('--i', i);
       if (it.value) {
-        const l = el('i');
-        l.dataset.a = 'l';
-        const r = el('i');
-        r.dataset.a = 'r';
         const b = el('b', '', it.value());
         if (it.icon?.()) b.append(' ', icon(it.icon()));
-        row.append(el('span', 'v', null, [l, b, r]));
+        const kids = [b];
+        if (it.left) {
+          const l = el('i');
+          l.dataset.a = 'l';
+          const r = el('i');
+          r.dataset.a = 'r';
+          kids.unshift(l);
+          kids.push(r);
+        }
+        row.append(el('span', 'v', null, kids));
       }
       return row;
     });
+    this.fresh = false;
     this.root.replaceChildren(...rows);
     this.onRender?.();
   }
@@ -100,7 +111,10 @@ export class Hud {
     this.pops.replaceChildren();
     $('h-swag-l').textContent = t('swag');
     $('h-clock').hidden = mode === 'free';
+    $('h-night').hidden = mode !== 'delivery';
     $('h-clock').classList.remove('warn');
+    $('h-quests').replaceChildren();
+    this.avalanche(99, false, false);
     $('h-giftbox').classList.remove('done');
     $('h-combo').classList.remove('on');
     $('h-items').replaceChildren();
@@ -118,9 +132,40 @@ export class Hud {
     this.set('h-quota', quota ? '/ ' + quota : '');
     $('h-giftbox').classList.toggle('done', quota > 0 && n >= quota);
   }
-  setClock(text, warn) {
-    this.set('h-clock', text);
+  // frac: how much of the night is gone; the moon rides the bar toward the sun
+  setClock(text, warn, frac = 0) {
+    this.set('h-time', text);
     $('h-clock').classList.toggle('warn', warn);
+    const k = Math.round(clamp(frac, 0, 1) * 100);
+    if (this.last.moon === k) return;
+    this.last.moon = k;
+    $('h-moon').style.left = k * 0.66 + '%'; // it stops where the sun sits
+  }
+  // rows: [goal, progress, done]
+  quests(rows) {
+    const key = rows.map((r) => r[0] + r[1]).join('|');
+    if (this.last.q === key) return;
+    this.last.q = key;
+    $('h-quests').replaceChildren(...rows.map(([goal, val, done]) => el('div', done ? 'done' : '', null, [el('span', '', goal), el('b', '', val)])));
+  }
+  avalanche(gap, on, hot) {
+    const a = $('h-aval');
+    a.classList.toggle('on', on);
+    a.classList.toggle('hot', hot);
+    const frost = on ? Math.round(clamp(1 - gap / AVAL.warn, 0, 1) * 8) / 10 : 0;
+    if (this.last.frost !== frost) {
+      this.last.frost = frost;
+      $('frost').style.opacity = frost;
+    }
+    if (!on) return;
+    this.set('h-aval-l', t('av') + ' · ' + Math.max(0, Math.round(gap)) + ' ' + t('m'));
+    $('h-aval-b').style.width = Math.round(clamp(1 - gap / AVAL.warn, 0, 1) * 100) + '%';
+  }
+  flash() {
+    const f = $('flash');
+    f.classList.remove('on');
+    void f.offsetWidth;
+    f.classList.add('on');
   }
   swag(frac, on) {
     $('h-swag').style.width = Math.round(frac * 100) + '%';

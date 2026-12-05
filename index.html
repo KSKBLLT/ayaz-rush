@@ -10,21 +10,30 @@
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-cookie" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e0aa62"/><path d="M6 8h3v3H6zM13 5h3v3h-3zM11 11h3v3h-3zM6 14h3v3H6zM15 14h3v3h-3z" fill="#4a2a1a"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M14 2A10 10 0 1 0 22 16 8 8 0 0 1 14 2z" fill="#fff3dc"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M7 7h10v10H7z" fill="#ffc531"/><path d="M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4z" fill="#ffc531"/></symbol>
     <symbol id="i-gift" viewBox="0 0 24 24"><path d="M3 9h18v12H3z" fill="#e23b2e"/><path d="M2 6h20v4H2z" fill="#fff3dc"/><path d="M10.500 6h3v15h-3z" fill="#ffc531"/><path d="M12 6C9 1 5 3 7 6zm0 0c3-5 7-3 5 0z" fill="#ffc531"/></symbol>
   </svg>
 
   <canvas id="c"></canvas>
   <div id="lines"></div>
+  <div id="frost"></div>
   <div id="stick"><i></i></div>
 
   <div id="hud" hidden>
-    <div class="tl">
+    <div class="tl ice">
       <div id="h-score">0</div>
       <div class="chip"><svg><use href="#i-cookie"/></svg><span id="h-cookies">0</span></div>
     </div>
     <div class="tr">
-      <div id="h-clock">23:57:00</div>
-      <div class="chip" id="h-giftbox"><svg><use href="#i-gift"/></svg><span id="h-gifts">0</span><em id="h-quota"></em></div>
+      <div class="ice">
+        <div id="h-clock">
+          <div id="h-night"><svg id="h-moon"><use href="#i-moon"/></svg><svg class="sun"><use href="#i-sun"/></svg></div>
+          <span id="h-time">3:00</span>
+        </div>
+        <div class="chip" id="h-giftbox"><svg><use href="#i-gift"/></svg><span id="h-gifts">0</span><em id="h-quota"></em></div>
+      </div>
+      <div id="h-quests"></div>
     </div>
     <button id="b-pause" aria-label="pause"><i></i><i></i></button>
     <div class="swag"><b id="h-swag-l"></b><div class="bar"><i id="h-swag"></i></div></div>
@@ -33,16 +42,19 @@
     <div id="h-pops"></div>
     <div id="h-zone"><small></small><b></b></div>
     <div id="h-hint"></div>
+    <div id="h-aval"><b id="h-aval-l"></b><div class="bar"><i id="h-aval-b"></i></div></div>
   </div>
   <div id="count"></div>
+  <div id="flash"></div>
 
   <section id="title" class="screen">
     <div class="logo">
       <h1>AYAZ<br>RUSH</h1>
       <p id="t-sub"></p>
     </div>
-    <div class="wallet chip"><svg><use href="#i-cookie"/></svg><span id="t-cookies">0</span></div>
+    <div class="wallet chip ice"><svg><use href="#i-cookie"/></svg><span id="t-cookies">0</span></div>
     <div class="dock">
+      <div id="tabs"></div>
       <nav id="menu"></nav>
       <p id="t-desc"></p>
       <ol id="t-records" hidden></ol>

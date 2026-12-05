@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { PHYS, TRICK, TRICKS, SCORE, SWAG, ZONES, MODES, BOARDS } from './config.js';
+import { PHYS, TRICK, TRICKS, SCORE, SWAG, ZONES, MODES, BOARDS, TURBO } from './config.js';
 import { clamp, damp, smooth, fmt } from './util.js';
 import { centerX, groundY, terrainY } from './course.js';
 import { zoneIndex } from './spawner.js';
 import { Player } from './player.js';
 import { rules, makeGifts } from './rules.js';
+import { Avalanche } from './avalanche.js';
+import { progress, commit } from './quests.js';
 import { t } from './i18n.js';
 
 const RANKS = ['D', 'C', 'B', 'A', 'S'];
@@ -17,6 +19,7 @@ export class Game {
     Object.assign(this, ctx); // scene camera world sky fx rider trail audio music hud input save
     this.player = new Player(this.callbacks());
     this.gifts = makeGifts(this.scene, this.world.proto.gift, this.world.matGlow);
+    this.aval = new Avalanche(this.scene, this.fx);
     this.state = 'title';
     this.modeId = this.save.data.mode;
     this.run = this.blankRun();
@@ -35,6 +38,9 @@ export class Game {
       t: 0, timeLeft: 0, score: 0, cookies: 0, gifts: 0, quota: 0, pot: 0, mult: 0, comboT: 0, bump: false,
       swag: 0, swagT: 0, shield: false, magnet: 0, x2: 0, bestTrick: 0, bestCombo: 0, tricks: 0, crashes: 0,
       zone: -1, throwAnim: -1, throwSide: 1, firstTrick: false, endT: 0, fireT: 0, reason: '', lastSec: -1,
+      // what the letters count
+      cookiesAll: 0, nears: 0, circles: 0, perfects: 0, grabs: 0, escapes: 0, bestLine: 0, dist: 0,
+      turbo: 0, close: false, chased: false, told: [],
     };
   }
 
@@ -55,6 +61,8 @@ export class Game {
     this.world.reset(modeId, 1, 22);
     this.player.reset(22);
     this.trail.clear();
+    this.aval.reset(22, false);
+    this.audio.rumble(0);
     this.sky.blend(MODES[modeId].palette, MODES[modeId].palette, 0);
     this.hud.show(false);
     this.hud.count(null);
@@ -68,11 +76,15 @@ export class Game {
   start(modeId = this.modeId) {
     const cfg = MODES[modeId];
     this.modeId = modeId;
-    // the delivery course is fixed so the tutorial and the records are fair
-    const seed = modeId === 'delivery' ? 2027 : 1 + Math.floor(Math.random() * 1e6);
-    this.world.reset(modeId, seed, 20);
+    // The first delivery is always the same course; after that every night is
+    // a new one. The lesson stretch at the top never changes.
+    const D = this.save.data;
+    const seed = modeId === 'delivery' && !D.runs ? 2027 : 1 + Math.floor(Math.random() * 1e6);
+    // the shop decides which pickups lie on the piste
+    this.world.reset(modeId, seed, 20, D.bonus.filter((b) => b !== 'bell' || cfg.aval));
     this.player.reset(20);
     this.trail.clear();
+    this.aval.reset(20, !!cfg.aval);
     this.gifts.forEach((g) => ((g.on = false), (g.mesh.visible = false)));
     const R = (this.run = this.blankRun());
     R.timeLeft = cfg.time;
@@ -92,6 +104,7 @@ export class Game {
     if (this.state === 'play' || this.state === 'count') {
       this.resumeTo = this.state;
       this.audio.silenceRide();
+      this.audio.rumble(0);
       this.audio.setCutoff(700);
       this.setState('pause');
     } else if (this.state === 'pause') {
@@ -160,7 +173,7 @@ export class Game {
       R.zone = zi;
     }
     const b = this.board();
-    const env = { base: ZONES[zi].base * b.speed * (R.swagT > 0 ? SWAG.speed : 1), turn: b.turn, air: b.air, stop: !play };
+    const env = { base: ZONES[zi].base * b.speed * (R.swagT > 0 ? SWAG.speed : 1) * (R.turbo > 0 ? TURBO.speed : 1), turn: b.turn, air: b.air, stop: !play };
 
     const d0 = p.d;
     const n = dt > 0.021 ? 2 : 1;
@@ -182,6 +195,13 @@ export class Game {
       }
       R.magnet -= dt;
       R.x2 -= dt;
+      R.dist = p.d - 20;
+      if (R.turbo > 0) {
+        R.turbo -= dt;
+        p.invuln = Math.max(p.invuln, 0.3);
+        this.fx.sparkle(p.x, p.y + 0.4, -p.d + 0.8, 1, 0.55, 0.2, 2, 0.7);
+      }
+      this.chase(dt, zi);
       if (R.swagT > 0) {
         R.swagT -= dt;
         if (R.swagT <= 0) {
@@ -199,9 +219,12 @@ export class Game {
       }
       if (p.d >= cfg.len) this.finishRun('line');
       this.updateHints();
-      if (cfg.palette === 'dusk') this.sky.blend('dusk', 'night', smooth(0.2, 0.92, p.d / cfg.len));
+      // the delivery night runs out into the dawn
+      if (this.modeId === 'delivery') this.sky.blend('night', 'dusk', smooth(0.3, 1, 1 - R.timeLeft / cfg.time));
     } else {
       R.endT += dt;
+      // the snow that caught the rider rolls on over him
+      if (R.reason === 'avalanche') this.aval.update(dt, p, 24, null);
       R.fireT -= dt;
       if (R.win && R.fireT <= 0) {
         R.fireT = 0.3 + Math.random() * 0.35;
@@ -241,13 +264,9 @@ export class Game {
     h.setScore(R.score);
     h.setCookies(R.cookies);
     h.setGifts(R.gifts, R.quota);
-    if (this.modeId === 'delivery') {
-      const e = Math.min(cfg.time, Math.max(0, Math.floor(cfg.time - R.timeLeft)));
-      const mm = 57 + Math.floor(e / 60);
-      h.setClock(mm >= 60 ? '00:00:00' : `23:${mm}:${String(e % 60).padStart(2, '0')}`, R.timeLeft <= 15);
-    } else if (cfg.time) {
+    if (cfg.time) {
       const s = Math.max(0, Math.ceil(R.timeLeft));
-      h.setClock(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, s <= 10);
+      h.setClock(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, s <= (this.modeId === 'delivery' ? 15 : 10), 1 - R.timeLeft / cfg.time);
     }
     h.swag(R.swagT > 0 ? R.swagT / SWAG.duration : R.swag, R.swagT > 0);
     h.combo(R.pot, R.mult, clamp(R.comboT / TRICK.comboHold, 0, 1), R.bump);
@@ -255,7 +274,19 @@ export class Game {
     if (R.shield) items.push(t('i_milk'));
     if (R.magnet > 0) items.push(t('i_magnet') + ' ' + Math.ceil(R.magnet));
     if (R.x2 > 0) items.push(t('i_x2') + ' ' + Math.ceil(R.x2));
+    if (R.turbo > 0) items.push(t('i_samovar') + ' ' + Math.ceil(R.turbo));
     h.items(items);
+    // letters in hand: progress, and a cheer the moment one is done
+    const L = this.save.data.letters.filter((l) => l.open && l.q !== 'parcel' && l.p < l.n);
+    h.quests(L.map((l, i) => {
+      const v = progress(l, R, this.modeId);
+      if (v >= l.n && !R.told[i] && this.state === 'play') {
+        R.told[i] = true;
+        h.pop(t('q_done'), 'big gold');
+        this.audio.sfx('quest');
+      }
+      return [t('q_' + l.q, { n: fmt(l.n) }), fmt(v) + ' / ' + fmt(l.n), v >= l.n];
+    }));
   }
 
   finishRun(reason) {
@@ -268,8 +299,13 @@ export class Game {
     R.win = !delivery || (reason === 'line' && R.gifts >= R.quota);
     this.slow = false;
     this.hud.hint(null);
+    this.hud.avalanche(99, false, false);
+    if (reason !== 'avalanche') {
+      this.aval.reset(0, false);
+      this.audio.rumble(0);
+    }
     this.setState('finish');
-    this.audio.sfx(R.win ? 'win' : reason === 'time' && delivery ? 'toll' : 'fail');
+    this.audio.sfx(R.win && reason !== 'avalanche' ? 'win' : reason === 'time' && delivery ? 'toll' : 'fail');
     if (R.win && delivery) this.fx.confetti(this.player.x, this.player.y + 4, -this.player.d - 4, 80);
   }
 
@@ -281,17 +317,22 @@ export class Game {
     const timeBonus = delivery && !fail ? Math.round(R.timeLeft * SCORE.timeBonus) : 0;
     const total = Math.round(R.score + timeBonus);
     const rank = fail ? '?' : RANKS[cfg.ranks.filter((x) => total >= x).length];
-    this.save.data.cookies += R.cookies;
+    const D = this.save.data;
+    D.cookies += R.cookies;
+    D.runs = (D.runs || 0) + 1;
+    const letters = commit(D, R, this.modeId);
     const record = !fail && this.save.addScore(this.modeId, total, rank);
-    if (fail) this.save.write();
+    this.save.write();
+    this.audio.rumble(0);
     const rows = [];
     if (delivery || R.gifts) rows.push([t('r_gifts'), delivery ? `${R.gifts} / ${R.quota}` : String(R.gifts)]);
     rows.push([t('r_combo'), fmt(R.bestCombo)], [t('r_tricks'), fmt(R.bestTrick)], [t('r_cookies'), '+' + R.cookies]);
     if (delivery && !fail) rows.push([t('r_time'), '+' + fmt(timeBonus)]);
-    let title = t(delivery ? 'win' : this.modeId === 'free' ? 'done_free' : 'done_trick');
-    let desc = '';
+    for (const l of letters) rows.push([t('r_letter'), t('q_' + l.q, { n: fmt(l.n) })]);
+    let title = t(delivery ? 'win' : R.reason === 'avalanche' ? 'lose_aval' : this.modeId === 'free' ? 'done_free' : 'done_trick');
+    let desc = letters.length ? t('r_mail') : '';
     if (fail) {
-      const why = R.reason === 'time' ? 'lose_time' : 'lose_gifts';
+      const why = R.reason === 'time' ? 'lose_time' : R.reason === 'avalanche' ? 'lose_aval' : 'lose_gifts';
       title = t(why);
       desc = t(why + '_d', { q: R.quota, n: R.gifts });
     }
@@ -314,12 +355,12 @@ export class Game {
       yaw: -Math.atan2(p.vx, Math.max(8, p.v)),
       slope: p.grounded ? Math.atan((groundY(p.x, p.d + 0.7) - gy) / 0.7) : clamp(Math.atan2(p.vy, Math.max(8, p.v)) * 0.45, -0.5, 0.5),
       lean: p.lean, crouch: p.crouch, brake: calm ? 0 : p.brake, air: !p.grounded,
-      axis: p.axis, angle: p.angle, tuck: !!p.trick && TRICKS[p.trick.n].kind > 0, grab: p.grabbing,
+      axis: p.axis, angle: p.angle, tuck: p.dive || (!!p.trick && TRICKS[p.trick.n].kind > 0), grab: p.grabbing,
       throwT: R.throwAnim, throwSide: R.throwSide,
       crash: clamp(p.crashT / PHYS.crashTime, 0, 1),
       victory: ended && R.win, idle: calm || (ended && !R.win),
       speedN: this.speedN || 0,
-      hidden: p.invuln > 0 && p.crashT <= 0 && Math.floor(performance.now() / 70) % 2 === 0,
+      hidden: R.reason === 'avalanche' && this.state === 'finish' ? this.aval.gap < -2 : p.invuln > 0 && p.crashT <= 0 && R.turbo <= 0 && Math.floor(performance.now() / 70) % 2 === 0,
     };
   }
 
@@ -327,7 +368,8 @@ export class Game {
     const p = this.player;
     const c = this.cam;
     const cam = this.camera;
-    const showcase = this.state === 'title' || this.state === 'result' || (this.state === 'finish' && p.v < 5);
+    // buried by the avalanche: the camera stays where it was and watches the snow roll over
+    const showcase = this.state === 'title' || this.state === 'result' || (this.state === 'finish' && p.v < 5 && this.run.reason !== 'avalanche');
     if (showcase) {
       // Slow orbit. The title is a low shot from down the slope: the rider
       // stands against the sky, right of the menu (above it on a tall screen).
@@ -363,7 +405,7 @@ export class Game {
       c.y = Math.max(c.y, terrainY(c.x, d) + 1.5);
       const w = p.grounded ? 0.5 : 0.7;
       c.lookY = damp(c.lookY, (p.y + 1.3) * w + (terrainY(p.x, p.d + 20) + 2.2) * (1 - w), 7, dt);
-      c.fov = damp(c.fov, 60 + sp * 22 + (this.run.swagT > 0 ? 6 : 0), 4, dt);
+      c.fov = damp(c.fov, 60 + sp * 22 + (this.run.swagT > 0 || this.run.turbo > 0 ? 6 : 0), 4, dt);
       this.shake = damp(this.shake, 0, 7, dt);
       const s = this.shake * 0.3;
       cam.position.set(c.x + (Math.random() - 0.5) * s, c.y + (Math.random() - 0.5) * s, -d);

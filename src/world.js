@@ -5,7 +5,7 @@ import { centerX, halfWidth, terrainY, addRamp, dropRamps, rampH } from './cours
 import * as P from './props.js';
 import { QuadBuilder, matrix, merge, put, cyl, octa } from './geo.js';
 import { planChunk, zoneIndex } from './spawner.js';
-import { toon, tones, noInk } from './post.js';
+import { toon, tones, noInk, LOOK } from './post.js';
 
 const U = [-80, -62, -48, -38, -30, -26, -22, -18, -14, -10, -6, -2, 2, 6, 10, 14, 18, 22, 26, 30, 38, 48, 62, 80];
 const ROWS = 16;
@@ -57,7 +57,7 @@ export class World {
     this.chunks = new Map();
     this.matLit = toon({ vertexColors: true });
     // snow takes the light at a lower angle than props, so the piste is not one big shade
-    this.matSnow = noInk(toon({ vertexColors: true, map: snowTexture(), gradientMap: tones(3, 5) }));
+    this.matSnow = noInk(toon({ vertexColors: true, map: snowTexture(), gradientMap: tones(3, 5) }), true);
     this.matRamp = toon({ vertexColors: true, side: THREE.DoubleSide });
     this.matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.proto = {
@@ -75,7 +75,7 @@ export class World {
       cookie: P.cookieGeo(),
       flag: P.flag(),
       gift: P.giftGeo(),
-      power: { milk: P.powerGeo('milk'), magnet: P.powerGeo('magnet'), x2: P.powerGeo('x2') },
+      power: { milk: P.powerGeo('milk'), magnet: P.powerGeo('magnet'), x2: P.powerGeo('x2'), samovar: P.powerGeo('samovar'), bell: P.powerGeo('bell') },
       npc: [],
     };
     for (let k = 0; k < 4; k++) for (let c = 0; c < 3; c++) this.proto.npc.push(P.npc(k, k * 2 + c, c === 2));
@@ -84,11 +84,13 @@ export class World {
     this.smokeT = 0;
   }
 
-  reset(modeId, seed, d = 0) {
+  // pool: the pickups that may lie on the piste in this run
+  reset(modeId, seed, d = 0, pool = ['milk']) {
     for (const i of [...this.chunks.keys()]) this.drop(i);
     dropRamps(() => false);
     this.modeId = modeId;
     this.seed = seed;
+    this.pool = pool;
     this.pal = PALETTES[MODES[modeId].palette];
     this.update(d, 0, true);
   }
@@ -113,6 +115,7 @@ export class World {
       this.build(i);
       if (!all) break; // one chunk per frame keeps the frame time flat
     }
+    this.lightPools(d);
     this.smokeT -= dt;
     const smoke = this.smokeT <= 0;
     if (smoke) this.smokeT = 0.45;
@@ -128,6 +131,14 @@ export class World {
     }
   }
 
+  // the shader takes the pools of light nearest to the stretch in view
+  lightPools(d) {
+    const list = [];
+    for (const c of this.near(d, 60, 300)) list.push(...c.pools);
+    list.sort((a, b) => Math.abs(a[3] - d - 50) - Math.abs(b[3] - d - 50));
+    LOOK.uPools.value.forEach((v, i) => (list[i] ? v.set(list[i][0], list[i][1], list[i][2]) : v.set(0, 0, 0.001)));
+  }
+
   *near(d, back, ahead) {
     for (let i = Math.floor((d - back) / CHUNK); i <= Math.floor((d + ahead) / CHUNK); i++) {
       const c = this.chunks.get(i);
@@ -136,7 +147,7 @@ export class World {
   }
 
   build(i) {
-    const plan = planChunk(i, this.modeId, this.seed);
+    const plan = planChunk(i, this.modeId, this.seed, this.pool);
     const d0 = i * CHUNK;
     const r = rng(this.seed * 977 + i * 3571 + 5);
     const zone = zoneIndex(d0, this.modeId);
@@ -144,7 +155,7 @@ export class World {
     const lit = [];
     const glow = [];
     const lights = [];
-    const chunk = { i, group, colliders: [], cookies: [], cookieMesh: null, powerups: [], houses: [] };
+    const chunk = { i, group, colliders: [], cookies: [], cookieMesh: null, powerups: [], houses: [], pools: [] };
     const X = (u, d) => centerX(d) + u;
 
     const place = (proto, x, d, ry = 0, s = 1, sink = 0) => {
@@ -154,6 +165,10 @@ export class World {
       if (proto.lights) for (const l of proto.lights) {
         vTmp.set(l[0], l[1], l[2]).applyMatrix4(m);
         lights.push([vTmp.x, vTmp.y, vTmp.z, l[3] * s, l[4], l[5], l[6]]);
+      }
+      if (proto.pool) {
+        vTmp.set(proto.pool[0], 0, proto.pool[1]).applyMatrix4(m);
+        chunk.pools.push([vTmp.x, vTmp.z, proto.pool[2] * s, d]);
       }
       return m;
     };
@@ -212,7 +227,7 @@ export class World {
     if (zone === 1 && plan.kind !== 'finish') this.gondola(d0, lit, glow, lights);
 
     if (plan.kind === 'start') this.gate(group, lit, glow, lights, 14, 'start', ['СТАРТ', 'ТАЛГАР АСУЫ · 3200 м']);
-    if (plan.kind === 'finish') this.finish(group, lit, glow, lights, d0, r);
+    if (plan.kind === 'finish') this.finish(group, lit, glow, lights, d0, r, chunk.pools);
 
     // obstacles
     for (const o of plan.obstacles) {
@@ -415,7 +430,7 @@ export class World {
     }
   }
 
-  finish(group, lit, glow, lights, d0, r) {
+  finish(group, lit, glow, lights, d0, r, pools) {
     this.gate(group, lit, glow, lights, d0, 'finish', ['ФИНИШ', 'МЕДЕУ · 1691 м']);
     const X = (u, d) => centerX(d) + u;
     const place = (proto, u, d, ry, s = 1) => {
@@ -426,6 +441,10 @@ export class World {
       for (const l of proto.lights || []) {
         vTmp.set(l[0], l[1], l[2]).applyMatrix4(m);
         lights.push([vTmp.x, vTmp.y, vTmp.z, l[3], l[4], l[5], l[6]]);
+      }
+      if (proto.pool) {
+        vTmp.set(proto.pool[0], 0, proto.pool[1]).applyMatrix4(m);
+        pools.push([vTmp.x, vTmp.z, proto.pool[2] * s, d]);
       }
     };
     place(this.proto.bigTree, 0, d0 + 96, 0);

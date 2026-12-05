@@ -58,7 +58,7 @@ export function lamp() {
     put(cone(0.3, 0.22, 6, 0xf4f8ff), 0.8, 4.12, 0),
   ]);
   const glow = put(octa(0.2, 0xffe2a0), 0.8, 3.86, 0);
-  return { lit, glow, lights: [[0.8, 3.86, 0, 5.5, ...WARM]] };
+  return { lit, glow, lights: [[0.8, 3.86, 0, 5.5, ...WARM]], pool: [0.8, 0, 4.6] };
 }
 
 export function chalet(wall = 0x8a5a3c) {
@@ -93,7 +93,7 @@ export function chalet(wall = 0x8a5a3c) {
     glow.push(put(octa(0.13, BULBS[i % 3]), x, y, 3.08));
     lights.push([x, y, 3.1, 1.5, ...bulbRGB[i % 3]]);
   }
-  return { lit: merge(lit), glow: merge(glow), lights, porch: [0, 0.7, 3.3], chimney: [1.7, 6.3, -1.2] };
+  return { lit: merge(lit), glow: merge(glow), lights, porch: [0, 0.7, 3.3], chimney: [1.7, 6.3, -1.2], pool: [0, 5.2, 5.2] };
 }
 
 export function yurt() {
@@ -121,7 +121,7 @@ export function yurt() {
     glow.push(put(octa(0.12, BULBS[i % 3]), ...p));
     lights.push([...p, 1.4, ...bulbRGB[i % 3]]);
   }
-  return { lit: merge(lit), glow: merge(glow), lights, porch: [0, 0.6, 3.7], chimney: [0, 3.9, 0] };
+  return { lit: merge(lit), glow: merge(glow), lights, porch: [0, 0.6, 3.7], chimney: [0, 3.9, 0], pool: [0.4, 5.4, 5] };
 }
 
 const COATS = [0x2a7fbf, 0xc22f28, 0x2f8f5a, 0xffc531, 0x7a4fb0, 0xff7a1a, 0x1c1c22];
@@ -185,6 +185,25 @@ export function powerGeo(type) {
   if (type === 'magnet') {
     return merge([put(torus(0.26, 0.1, 0xe23b2e, Math.PI), 0, 0.05, 0), put(box(0.2, 0.26, 0.2, 0xe23b2e), -0.26, -0.08, 0), put(box(0.2, 0.26, 0.2, 0xe23b2e), 0.26, -0.08, 0), put(box(0.2, 0.14, 0.2, 0xf4f8ff), -0.26, -0.28, 0), put(box(0.2, 0.14, 0.2, 0xf4f8ff), 0.26, -0.28, 0)]);
   }
+  if (type === 'samovar') {
+    return merge([
+      put(cyl(0.2, 0.14, 0.4, 8, 0xc98a1c, 0xffd75a), 0, 0, 0),
+      put(cyl(0.12, 0.2, 0.1, 8, 0xffd75a), 0, 0.25, 0),
+      put(cyl(0.05, 0.07, 0.2, 6, 0xc98a1c), 0, 0.4, 0),
+      put(cyl(0.16, 0.2, 0.08, 8, 0x8a5a14), 0, -0.24, 0),
+      put(box(0.1, 0.05, 0.05, 0x8a5a14), 0.26, 0.05, 0),
+      put(box(0.1, 0.05, 0.05, 0x8a5a14), -0.26, 0.05, 0),
+      put(box(0.05, 0.05, 0.16, 0xfff3dc), 0, -0.08, 0.24),
+    ]);
+  }
+  if (type === 'bell') {
+    return merge([
+      put(cyl(0.1, 0.3, 0.4, 8, 0xe0a41c, 0xffe27a), 0, 0, 0),
+      put(cyl(0.33, 0.33, 0.06, 8, 0xffe27a), 0, -0.2, 0),
+      put(ball(0.08, 0xe23b2e), 0, -0.3, 0),
+      put(torus(0.08, 0.03, 0xe23b2e), 0, 0.26, 0),
+    ]);
+  }
   return merge([put(octa(0.34, 0xffc531, 0xfff3a8), 0, 0, 0, 0, 0, 0, 1, 1.25, 0.5), put(octa(0.34, 0xffc531, 0xfff3a8), 0, 0, 0, 0, 0, Math.PI / 2, 1, 1.25, 0.5)]);
 }
 
@@ -205,7 +224,7 @@ export function bigTree() {
     glow.push(put(octa(0.2, BULBS[i % 3]), ...p));
     lights.push([...p, 2.2, ...bulbRGB[i % 3]]);
   }
-  return { lit: base.lit, glow: merge(glow), lights };
+  return { lit: base.lit, glow: merge(glow), lights, pool: [0, 0, 11] };
 }
 
 export function pylon() {

@@ -16,16 +16,54 @@ export function tones(half, full) {
 }
 const gradientMap = tones(8, 11);
 
-export const toon = (opts) => new THREE.MeshToonMaterial({ gradientMap, ...opts });
+// Uniforms every material shares; the sky moves them with the hour.
+export const POOLS = 14;
+export const LOOK = {
+  uRim: { value: new THREE.Color(0) },
+  uPoolCol: { value: new THREE.Color(0xffedc4) },
+  uPoolI: { value: 0 },
+  uPools: { value: Array.from({ length: POOLS }, () => new THREE.Vector3(0, 0, 0.001)) }, // x, z, radius
+};
 
+// Lamps and windows throw warm light: a flat disc with a checkered rim, no
+// falloff. Snow is repainted by it, props standing in it are warmed.
+const POOL = `
+  float pk = 0.0;
+  for (int i = 0; i < ${POOLS}; i++) { vec2 q = vPool - uPools[i].xy; pk = max(pk, 1.0 - dot(q, q) / (uPools[i].z * uPools[i].z)); }
+  float core = step(0.4, pk);
+  float pl = (core + (step(0.0001, pk) - core) * mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0)) * uPoolI;
+`;
+const SNOW = '  outgoingLight = mix(outgoingLight, diffuseColor.rgb * uPoolCol * (0.82 + 0.18 * core), pl);\n';
+// A fourth tone on props: a hard edge of light on the side that faces the
+// moon, the way cel animation rims a figure against a dark sky.
+const PROP = `
+  outgoingLight += diffuseColor.rgb * uPoolCol * pl * 0.6;
+  #if NUM_DIR_LIGHTS > 0
+    float rimF = 1.0 - max(dot(normalize(vViewPosition), normal), 0.0);
+    outgoingLight += (diffuseColor.rgb * 0.5 + 0.5) * uRim * step(0.5, rimF) * step(0.05, dot(normal, directionalLights[0].direction));
+  #endif
+`;
 // Alpha is free in an opaque frame, so it marks what gets an outline:
 // props and the rider write 1, snow and sky write 0.
-export function noInk(mat) {
+const NO_INK = '#include <dithering_fragment>\n  gl_FragColor.a = 0.0;';
+
+// kind: 'prop' (rim, warmed by pools, inked), 'snow' (pools, no ink), 'bare' (no ink only)
+function look(mat, kind) {
   mat.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.0;');
+    let f = s.fragmentShader;
+    if (kind !== 'bare') {
+      Object.assign(s.uniforms, LOOK);
+      s.vertexShader = 'varying vec2 vPool;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vPool = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      f = `uniform vec3 uRim; uniform vec3 uPools[${POOLS}]; uniform vec3 uPoolCol; uniform float uPoolI; varying vec2 vPool;\n` + f.replace('#include <opaque_fragment>', POOL + (kind === 'snow' ? SNOW : PROP) + '#include <opaque_fragment>');
+    }
+    if (kind !== 'prop') f = f.replace('#include <dithering_fragment>', NO_INK);
+    s.fragmentShader = f;
   };
+  mat.customProgramCacheKey = () => kind;
   return mat;
 }
+export const toon = (opts) => look(new THREE.MeshToonMaterial({ gradientMap, ...opts }), 'prop');
+export const noInk = (mat, pools = false) => look(mat, pools ? 'snow' : 'bare');
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const FRAG = `
