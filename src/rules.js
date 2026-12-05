@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TRICK, SCORE, SWAG, SUPER_CW, AVAL, ZONES, MODES, TURBO } from './config.js';
 import { clamp, lerp, fmt } from './util.js';
-import { centerX, halfWidth, terrainY, nextRamp } from './course.js';
+import { centerX, halfWidth, terrainY } from './course.js';
 import { t } from './i18n.js';
 
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -231,7 +231,14 @@ export const rules = {
       this.hud.zone(t('av_small'), t('av_big'));
       this.audio.sfx('zone');
     }
-    const gap = A.update(dt, p, moving ? ZONES[zi].base * pace : 0, this.camera);
+    // The delivery clock is the avalanche's own: when the three minutes are
+    // out it comes down at full pace and no rider stays ahead of it for long.
+    if (delivery && R.timeLeft <= 0 && !R.late) {
+      R.late = true;
+      this.hud.zone(t('av_late_s'), t('av_big'));
+      this.audio.sfx('alarm');
+    }
+    const gap = A.update(dt, p, R.late ? ZONES[zi].base * AVAL.late : moving ? ZONES[zi].base * pace : 0, this.camera);
     const n = A.near;
     this.audio.rumble(n);
     if (n > 0.3) this.shake = Math.max(this.shake, (n - 0.3) * 0.6);
@@ -284,7 +291,7 @@ export const rules = {
       // no house in reach: the gift sails over the trees to the village below
       const d = p.d + 90;
       const side = R.gifts % 2 ? 1 : -1;
-      const x = centerX(d) + side * (halfWidth(d) + 20);
+      const x = centerX(d) + side * (halfWidth(d, side) + 20);
       g.to.set(x, terrainY(x, d) + 1, -d);
     }
     g.dur = clamp(g.from.distanceTo(g.to) / 75, 0.55, 1.3);
@@ -326,8 +333,9 @@ export const rules = {
     const R = this.run;
     const p = this.player;
     const k = this.input.usesKeys ? '_k' : '';
-    let h = null;
-    if (this.modeId === 'delivery') {
+    let h = this.eventHint();
+    if (h) this.slow = false;
+    else if (this.modeId === 'delivery') {
       const d = p.d;
       if (d < 62) h = t('h_steer' + k);
       else if (d < 112 && p.grounded) h = t('h_jump' + k);
@@ -348,8 +356,7 @@ export const rules = {
   // how the full loop from start to result gets tested without hands.
   autopilot(stick) {
     const p = this.player;
-    const ramp = nextRamp(p.d, 70);
-    let want = ramp ? ramp.x : centerX(p.d + 14) + Math.sin(p.d / 37) * 5;
+    let want = this.aim() ?? centerX(p.d + 14) + Math.sin(p.d / 37) * 5;
     for (const chunk of this.world.near(p.d, 0, 34)) {
       for (const c of chunk.colliders) {
         const ahead = c.d - p.d;
@@ -358,7 +365,7 @@ export const rules = {
       }
     }
     stick.x = clamp((want - p.x) / 4, -1, 1);
-    stick.y = 0.4;
+    stick.y = this.run.ev && this.run.ev.st === 1 ? 1 : 0.4; // flat out in a race
     if (p.grounded && p.onRamp && p.armT < 0 && p.onRamp.d + p.onRamp.len - p.d < 3) p.jump();
     if (!p.grounded && !p.trick && p.airT > 0.1) {
       const n = AUTO_LINE[p.airTricks.length % AUTO_LINE.length];

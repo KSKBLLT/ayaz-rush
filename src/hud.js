@@ -116,6 +116,7 @@ export class Hud {
     $('h-quests').replaceChildren();
     this.avalanche(99, false, false);
     $('h-giftbox').classList.remove('done');
+    $('h-archbox').classList.remove('done', 'bump');
     $('h-combo').classList.remove('on');
     $('h-items').replaceChildren();
     this.hint(null);
@@ -132,7 +133,20 @@ export class Hud {
     this.set('h-quota', quota ? '/ ' + quota : '');
     $('h-giftbox').classList.toggle('done', quota > 0 && n >= quota);
   }
-  // frac: how much of the night is gone; the moon rides the bar toward the sun
+  // n arches ridden through, out of `all` when the mode counts them
+  setArches(n, all, bump) {
+    this.set('h-arches', String(n));
+    this.set('h-archq', all ? '/ ' + all : '');
+    const b = $('h-archbox');
+    b.classList.toggle('done', all > 0 && n >= all);
+    if (bump && this.last.archN !== n) {
+      b.classList.remove('bump');
+      void b.offsetWidth;
+      b.classList.add('bump');
+    }
+    this.last.archN = n;
+  }
+  // frac: how much of the three minutes is gone; the avalanche rides the bar toward the village
   setClock(text, warn, frac = 0) {
     this.set('h-time', text);
     $('h-clock').classList.toggle('warn', warn);

@@ -308,9 +308,38 @@ const SFX = {
     A.bell(t + 0.3, 69, 0.15, 1);
   },
   tick: (A, t) => A.osc('square', 1500, t, 0.03, 0.12),
-  toll: (A, t) => {
-    A.osc('sine', 196, t, 2.2, 0.4, { rev: 0.6 });
-    A.osc('sine', 196 * 2.4, t, 1.2, 0.12, { rev: 0.6 });
+  // every arch in a row rings a step higher, then the scale starts again
+  arch: (A, t, n) => {
+    const m = 74 + PENTA[(n - 1) % PENTA.length];
+    A.bell(t, m, 0.2, 0.5);
+    A.bell(t + 0.06, m + 7, 0.12, 0.4);
+    A.noise(t, 0.16, 0.14, { f: 1200, f2: 5200, q: 2 });
+  },
+  // a fork ahead: a short call on two strings, like a dombra picked twice
+  event: (A, t) => {
+    for (const [m, dt] of [[62, 0], [69, 0], [67, 0.16], [74, 0.16], [69, 0.32], [76, 0.32]]) A.osc('triangle', mtof(m), t + dt, 0.3, 0.16, { f2: mtof(m) * 0.995, rev: 0.3 });
+    A.noise(t, 0.05, 0.12, { type: 'highpass', f: 3000 });
+  },
+  // bone on bone
+  knock: (A, t, n) => {
+    A.osc('square', 520 + n * 45, t, 0.05, 0.16, { f2: 260 });
+    A.noise(t, 0.09, 0.3, { f: 2400, f2: 900, q: 3 });
+    A.osc('sine', 150, t, 0.1, 0.3, { f2: 70 });
+  },
+  ring: (A, t, n) => {
+    [0, 7, 12].forEach((k, i) => A.bell(t + i * 0.05, 72 + n * 2 + k, 0.2, 0.9));
+    A.noise(t, 0.4, 0.2, { f: 900, f2: 6000, q: 1.2 });
+  },
+  found: (A, t) => {
+    [0, 4, 7, 12, 16, 19].forEach((n, i) => A.bell(t + i * 0.06, 76 + n, 0.17, 0.8));
+    A.jingle(t + 0.2, 0.25);
+    A.jingle(t + 0.32, 0.2);
+  },
+  // the start of the baige: a horn and a crack of the whip
+  race: (A, t) => {
+    A.osc('sawtooth', 220, t, 0.5, 0.14, { f2: 233, rev: 0.3 });
+    A.osc('sawtooth', 330, t, 0.5, 0.1, { f2: 349, rev: 0.3 });
+    A.noise(t + 0.45, 0.08, 0.35, { type: 'highpass', f: 4000 });
   },
   fail: (A, t) => [0, -1, -3, -7].forEach((n, i) => A.osc('triangle', mtof(64 + n), t + i * 0.2, 0.35, 0.16, { rev: 0.4 })),
   win: (A, t) => {

@@ -38,13 +38,16 @@ const menus = setupMenus(game);
 
 // The picture is drawn about LINES pixels across the short side and stretched
 // to the window by a whole number of screen pixels, so every game pixel is a
-// clean square. It also keeps laptops without a GPU far above 30 fps.
-const LINES = Number(new URLSearchParams(location.search).get('lines')) || 300;
+// clean square. BUDGET caps the pixels drawn per frame, which keeps phones and
+// laptops without a GPU far above 30 fps.
+let lines = Number(new URLSearchParams(location.search).get('lines')) || 480;
+const BUDGET = 620000;
 function resize() {
   const w = innerWidth;
   const h = innerHeight;
   const dpr = Math.min(devicePixelRatio || 1, 3);
-  const px = Math.max(1, Math.round((Math.min(w, h) * dpr) / LINES));
+  let px = Math.max(1, Math.round((Math.min(w, h) * dpr) / lines));
+  while ((w * dpr * h * dpr) / (px * px) > BUDGET) px++;
   const iw = Math.ceil((w * dpr) / px);
   const ih = Math.ceil((h * dpr) / px);
   renderer.setPixelRatio(1);
@@ -72,6 +75,7 @@ document.addEventListener('visibilitychange', () => document.hidden && game.stat
 
 const q = new URLSearchParams(location.search);
 game.auto = q.has('auto');
+game.noLane = q.get('auto') === 'main'; // the autopilot keeps to the piste and leaves the forks alone
 const fast = Number(q.get('fast')) || 1;
 
 rider.setBoard(game.board());
@@ -79,9 +83,23 @@ game.enterTitle(save.data.mode);
 
 // The first frame's timestamp can be earlier than any clock read here, so the
 // step is taken between frames only and kept inside sane bounds.
+// A slow machine gets a coarser picture, not a slow game: when ninety frames
+// in a row average under 36 a second, the frame loses a fifth of its lines.
 let last = 0;
+let spent = 0;
+let seen = 0;
 function frame(now) {
   const dt = last ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 0.016;
+  if (last && fast === 1) {
+    spent += Math.min(100, now - last);
+    if (++seen === 90) {
+      if (spent / seen > 1000 / 36 && lines > 260) {
+        lines = Math.max(260, Math.round(lines * 0.8));
+        resize();
+      }
+      spent = seen = 0;
+    }
+  }
   last = now;
   for (let i = 0; i < fast; i++) game.update(dt);
   pipeline.render(scene, camera);
@@ -91,3 +109,4 @@ requestAnimationFrame(frame);
 
 window.__game = game; // handle for tests and the console
 game.renderer = renderer;
+game.lines = () => lines;

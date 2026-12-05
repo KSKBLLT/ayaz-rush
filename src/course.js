@@ -3,12 +3,31 @@ import { smooth } from './util.js';
 // d is metres ridden downhill. World: X = x, Z = -d, Y = height.
 export const centerX = (d) => (26 * Math.sin(d / 210) + 11 * Math.sin(d / 83 + 1.7)) * smooth(140, 460, d);
 export const centerSlope = (d) => (centerX(d + 1) - centerX(d - 1)) * 0.5;
-export const halfWidth = (d) => 15 + 2.5 * Math.sin(d / 130 + 0.6);
 export const baseY = (d) => -0.2 * d + 5 * Math.sin(d / 75) + 2.2 * Math.sin(d / 31 + 2);
+
+// For a stretch one bank can open into a second lane beside the piste: the
+// fork where a mini-game waits. lane: { d, len, side, w, type, chunk }.
+const lanes = [];
+const MOUTH = 40; // metres over which a lane opens and closes
+export const addLane = (l) => lanes.push(l);
+export const dropLanes = (keep) => {
+  for (let i = lanes.length - 1; i >= 0; i--) if (!keep(lanes[i])) lanes.splice(i, 1);
+};
+// the lane that covers any part of d0..d1
+export const laneNear = (d0, d1 = d0) => lanes.find((l) => d1 >= l.d && d0 <= l.d + l.len) || null;
+
+// side: -1 the left edge, 1 the right edge, 0 the piste without its lanes
+export function halfWidth(d, side = 0) {
+  let hw = 15 + 2.5 * Math.sin(d / 130 + 0.6);
+  if (side) for (const l of lanes) if (l.side === side && d > l.d && d < l.d + l.len) hw += l.w * smooth(l.d, l.d + MOUTH, d) * (1 - smooth(l.d + l.len - MOUTH, l.d + l.len, d));
+  return hw;
+}
+// the middle of a lane, in metres from the centreline
+export const laneU = (l, d) => l.side * (halfWidth(d, l.side) - l.w / 2);
 
 export function terrainY(x, d) {
   const u = x - centerX(d);
-  const a = Math.abs(u) - halfWidth(d);
+  const a = Math.abs(u) - halfWidth(d, u < 0 ? -1 : 1);
   let y = baseY(d) + 0.004 * u * u;
   if (a > 0) {
     y += a < 14 ? 0.045 * a * a : 8.82 + 1.26 * (a - 14);
@@ -31,8 +50,8 @@ export function rampAt(x, d) {
   }
   return null;
 }
-// the first kicker that starts within `reach` metres ahead of d
-export const nextRamp = (d, reach) => ramps.find((r) => r.d > d && r.d - d < reach) || null;
+// the first kicker that starts within `reach` metres ahead of d; lane: only one that stands in a side lane, or only one that does not
+export const nextRamp = (d, reach, lane = false) => ramps.find((r) => r.d > d && r.d - d < reach && !!r.lane === lane) || null;
 export const rampH = (r, d) => r.h * Math.pow((d - r.d) / r.len, 1.6);
 export function groundY(x, d) {
   const r = rampAt(x, d);

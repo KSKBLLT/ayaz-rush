@@ -13,6 +13,7 @@ const SETTLE = 60; // ms to wait for a second key, so two keys make a diagonal
 const octant = (x, y) => (Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8;
 const QUAD = { 1: 0, 256: 1, '-1': 2, '-256': 3 }; // right, up, left, down
 const CIRCLE = Math.PI * 1.7; // the sweep that counts as a full circle
+const REST = 70; // ms the thumb stays in a direction before it gives a trick
 
 export class Input {
   constructor(el, viz) {
@@ -29,6 +30,8 @@ export class Input {
     this.sweep = 0; // angle the stick has turned one way, radians
     this.sweepA = null;
     this.sweepT = 0;
+    this.aimA = null; // where the thumb came to rest, and since when
+    this.aimT = 0;
     this.taps = []; // last arrow taps in the air: [quadrant, time]
     this.air = false;
     this.ptr = new Map();
@@ -185,14 +188,23 @@ export class Input {
       if (m < 0.3) this.oct = -1;
       this.circle(s, m);
       if (m > 0.55) {
+        // A direction counts once the thumb rests in it. On its way round a
+        // circle the thumb never rests, so the sweep gives the circle trick alone.
+        const ang = Math.atan2(s.y, s.x);
+        const now = performance.now();
+        const off = this.aimA === null ? 9 : Math.abs(Math.atan2(Math.sin(ang - this.aimA), Math.cos(ang - this.aimA)));
+        if (off > 0.2) {
+          this.aimA = ang;
+          this.aimT = now;
+        }
         // near the border of two directions nothing fires, or a shaky thumb would
-        const a = Math.atan2(s.y, s.x) / (Math.PI / 4);
+        const a = ang / (Math.PI / 4);
         const n = (Math.round(a) + 8) % 8;
-        if (n !== this.oct && Math.abs(a - Math.round(a)) < 0.38) {
+        if (now - this.aimT >= REST && n !== this.oct && Math.abs(a - Math.round(a)) < 0.38) {
           this.oct = n;
           this.events.push({ type: 'trick', n });
         }
-      }
+      } else this.aimA = null;
     }
     const ev = this.events;
     this.events = [];

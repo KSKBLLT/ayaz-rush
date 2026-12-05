@@ -60,6 +60,15 @@ export const SCORE = {
   jumpOver: 120,
   escape: 1500, // the avalanche came close and was left behind
   timeBonus: 40, // per second left on the clock
+  arch: 150, // an arch ridden through,
+  archRow: 25, // and this much more for every arch in the row before it
+  archAll: 20000, // every arch of a delivery
+  asyk: 300, // an asyk knocked over
+  ring: 2000, // a shanyrak flown through
+  baige: 4000, // the sleigh race won
+  evAll: 2500, // a mini-game cleared to the last target
+  evCookies: 8, // and the cookies that come with it
+  found: 1000, // the lost thing of a letter picked up
 };
 
 export const SWAG = {
@@ -77,6 +86,7 @@ export const AVAL = {
   hot: 22,
   hold: 330, // delivery: it stays put until the lesson stretch is over,
   holdMax: 22, // or until this many seconds have passed
+  late: 2.2, // delivery: its pace once the three minutes are gone
   holdT: 7, // other modes: seconds before it moves
   pace: [0.9, 0.99], // delivery: share of the zone speed at the start and at the finish
   freePace: [0.9, 1.22, 9000], // free ride: from, to, over this many metres
@@ -101,7 +111,7 @@ export const ZONES = [
 
 // quota: gifts to hand out on the delivery run; a trick off a kicker sends one
 export const MODES = {
-  delivery: { len: 3680, time: 180, palette: 'night', quota: 25, aval: true, ranks: [30000, 90000, 200000, 400000] },
+  delivery: { len: 3680, time: 180, palette: 'night', quota: 25, arches: 60, aval: true, ranks: [30000, 90000, 200000, 400000] },
   free: { len: Infinity, time: 0, palette: 'day', aval: true, ranks: [50000, 150000, 400000, 1000000] },
   trick: { len: Infinity, time: 90, palette: 'night', ranks: [30000, 90000, 200000, 400000] },
 };

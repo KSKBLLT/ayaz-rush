@@ -10,8 +10,9 @@
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-cookie" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e0aa62"/><path d="M6 8h3v3H6zM13 5h3v3h-3zM11 11h3v3h-3zM6 14h3v3H6zM15 14h3v3h-3z" fill="#4a2a1a"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M14 2A10 10 0 1 0 22 16 8 8 0 0 1 14 2z" fill="#fff3dc"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M7 7h10v10H7z" fill="#ffc531"/><path d="M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4z" fill="#ffc531"/></symbol>
+    <symbol id="i-aval" viewBox="0 0 24 24"><path d="M1 21V11l4-4 3 3 4-6 5 6 3-2 3 4v9z" fill="#fff"/><path d="M1 21v-5l5-3 4 3 5-4 4 3 4-2v8z" fill="#bfd6f2"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 2 1 12h3v9h16v-9h3z" fill="#ffc531"/><path d="M10 13h4v8h-4z" fill="#171a46"/></symbol>
+    <symbol id="i-arch" viewBox="0 0 24 24"><path d="M2 22V12a10 10 0 0 1 20 0v10h-4V12a6 6 0 0 0-12 0v10z" fill="#e23b2e"/><path d="M2 16h4v3H2zM18 16h4v3h-4zM9.200 6.700l2 3.400a6 6 0 0 1 1.600 0l2-3.400a10 10 0 0 0-5.600 0z" fill="#fff3dc"/></symbol>
     <symbol id="i-gift" viewBox="0 0 24 24"><path d="M3 9h18v12H3z" fill="#e23b2e"/><path d="M2 6h20v4H2z" fill="#fff3dc"/><path d="M10.500 6h3v15h-3z" fill="#ffc531"/><path d="M12 6C9 1 5 3 7 6zm0 0c3-5 7-3 5 0z" fill="#ffc531"/></symbol>
   </svg>
 
@@ -28,10 +29,11 @@
     <div class="tr">
       <div class="ice">
         <div id="h-clock">
-          <div id="h-night"><svg id="h-moon"><use href="#i-moon"/></svg><svg class="sun"><use href="#i-sun"/></svg></div>
+          <div id="h-night"><svg id="h-moon"><use href="#i-aval"/></svg><svg class="sun"><use href="#i-home"/></svg></div>
           <span id="h-time">3:00</span>
         </div>
         <div class="chip" id="h-giftbox"><svg><use href="#i-gift"/></svg><span id="h-gifts">0</span><em id="h-quota"></em></div>
+        <div class="chip" id="h-archbox"><svg><use href="#i-arch"/></svg><span id="h-arches">0</span><em id="h-archq"></em></div>
       </div>
       <div id="h-quests"></div>
     </div>

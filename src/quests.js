@@ -17,10 +17,19 @@ export const QUESTS = {
   escape: { n: [1, 2, 3], r: [35, 60, 90], sum: true }, // let the avalanche close in, then get away
   clean: { n: [1, 1, 1], r: [50, 70, 90] }, // a delivery with no fall
   dist: { n: [2500, 4500, 7000], r: [30, 60, 100] }, // metres in one free ride
+  arches: { n: [30, 45, 60], r: [30, 60, 100] }, // arches in one run
+  // These change the course. A find_* letter puts the lost thing on the
+  // piste; the other three bring their mini-game to the first fork.
+  find_hat: { n: [1, 1, 1], r: [40, 55, 70] },
+  find_mitten: { n: [1, 1, 1], r: [40, 55, 70] },
+  asyk: { n: [5, 10, 14], r: [35, 60, 90], sum: true }, // asyks knocked over
+  ring: { n: [2, 4, 6], r: [35, 60, 90], sum: true }, // shanyraks flown through
+  baige: { n: [1, 2, 3], r: [40, 65, 95], sum: true }, // sleigh races won
 };
-// the first three teach the game; after that the order is drawn
-const FIRST = ['line', 'circle', 'cookies'];
+// the first three show what a letter can do; after that the order is drawn
+const FIRST = ['find_hat', 'asyk', 'line'];
 const POOL = Object.keys(QUESTS);
+const isFind = (q) => q.startsWith('find_');
 
 // name in Cyrillic, name in Latin, age, town key
 export const WHO = [
@@ -38,9 +47,18 @@ export function newLetter(D) {
   // every fourth envelope is a parcel: cookies and no task
   if (D.mail % 4 === 0) return { q: 'parcel', n: 0, r: 12 + k * 8, who, p: 0, open: false };
   const have = D.letters.map((l) => l.q);
-  const left = POOL.filter((q) => !have.includes(q));
+  // one lost thing at a time: the piste holds only one
+  const left = POOL.filter((q) => !have.includes(q) && !(isFind(q) && have.some(isFind)));
   const q = D.mail <= FIRST.length ? FIRST[D.mail - 1] : left[Math.floor(Math.random() * left.length)];
   return { q, n: QUESTS[q].n[k], r: QUESTS[q].r[k], who, p: 0, open: D.mail <= FIRST.length };
+}
+
+// A mailbox from before these letters existed: what is ready to collect
+// stays, and the first new letters take the other places.
+export function renewMailbox(D) {
+  D.letters = (D.letters || []).filter(isDone).slice(0, 1);
+  const k = tier(D);
+  for (const q of FIRST.slice(0, 2)) D.letters.push({ q, n: QUESTS[q].n[k], r: QUESTS[q].r[k], who: (D.letters.length * 5 + 3) % WHO.length, p: 0, open: true });
 }
 
 export function fillMailbox(D) {
@@ -63,7 +81,12 @@ function runValue(q, R, mode) {
     case 'escape': return R.escapes;
     case 'clean': return mode === 'delivery' && R.win && R.crashes === 0 ? 1 : 0;
     case 'dist': return mode === 'free' ? Math.floor(R.dist) : 0;
+    case 'arches': return R.arches;
+    case 'asyk': return R.asyks;
+    case 'ring': return R.rings;
+    case 'baige': return R.baige;
   }
+  if (isFind(q)) return R.found === q.slice(5) ? 1 : 0;
   return 0;
 }
 

@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { PHYS, TRICK, TRICKS, SCORE, SWAG, ZONES, MODES, BOARDS, TURBO } from './config.js';
 import { clamp, damp, smooth, fmt } from './util.js';
 import { centerX, groundY, terrainY } from './course.js';
-import { zoneIndex } from './spawner.js';
+import { zoneIndex, findChunk } from './spawner.js';
 import { Player } from './player.js';
 import { rules, makeGifts } from './rules.js';
+import { events } from './events.js';
 import { Avalanche } from './avalanche.js';
 import { progress, commit } from './quests.js';
 import { t } from './i18n.js';
@@ -40,7 +41,9 @@ export class Game {
       zone: -1, throwAnim: -1, throwSide: 1, firstTrick: false, endT: 0, fireT: 0, reason: '', lastSec: -1,
       // what the letters count
       cookiesAll: 0, nears: 0, circles: 0, perfects: 0, grabs: 0, escapes: 0, bestLine: 0, dist: 0,
-      turbo: 0, close: false, chased: false, told: [],
+      turbo: 0, close: false, chased: false, late: false, told: [],
+      // arches, the mini-games of the forks, the lost thing of a letter
+      arches: 0, archRow: 0, archAll: 0, asyks: 0, rings: 0, baige: 0, ev: null, evId: -1, find: null, found: null, findI: -1,
     };
   }
 
@@ -80,8 +83,9 @@ export class Game {
     // a new one. The lesson stretch at the top never changes.
     const D = this.save.data;
     const seed = modeId === 'delivery' && !D.runs ? 2027 : 1 + Math.floor(Math.random() * 1e6);
-    // the shop decides which pickups lie on the piste
-    this.world.reset(modeId, seed, 20, D.bonus.filter((b) => b !== 'bell' || cfg.aval));
+    // the shop decides which pickups lie on the piste, the letters in hand what else does
+    const asks = this.asks();
+    this.world.reset(modeId, seed, 20, D.bonus.filter((b) => b !== 'bell' || cfg.aval), asks);
     this.player.reset(20);
     this.trail.clear();
     this.aval.reset(20, !!cfg.aval);
@@ -89,6 +93,9 @@ export class Game {
     const R = (this.run = this.blankRun());
     R.timeLeft = cfg.time;
     R.quota = cfg.quota || 0;
+    R.archAll = cfg.arches || 0;
+    R.find = (modeId !== 'trick' && asks.find) || null;
+    R.findI = R.find ? findChunk(modeId, seed, asks) : -1;
     this.sky.blend(cfg.palette, cfg.palette, 0);
     this.hud.reset(modeId);
     this.hud.show(true);
@@ -168,6 +175,7 @@ export class Game {
     if (zi !== R.zone) {
       if (R.zone >= 0 && play) {
         this.hud.zone(t('zone') + ' ' + (zi + 1), t('z_' + ZONES[zi].id));
+        this.hud.pop(t('z_harder'), 'red');
         this.audio.sfx('zone');
       }
       R.zone = zi;
@@ -180,7 +188,10 @@ export class Game {
     for (let k = 0; k < n; k++) {
       const prev = p.d;
       p.update(dt / n, stick, env);
-      if (play) this.collide(prev);
+      if (play) {
+        this.collide(prev);
+        this.cross(prev);
+      }
     }
     this.speedN = clamp(p.v / 42, 0, 1);
 
@@ -202,6 +213,7 @@ export class Game {
         this.fx.sparkle(p.x, p.y + 0.4, -p.d + 0.8, 1, 0.55, 0.2, 2, 0.7);
       }
       this.chase(dt, zi);
+      this.eventTick(dt);
       if (R.swagT > 0) {
         R.swagT -= dt;
         if (R.swagT <= 0) {
@@ -215,12 +227,13 @@ export class Game {
         const sec = Math.ceil(R.timeLeft);
         if (sec !== R.lastSec && sec <= 10 && sec > 0) this.audio.sfx('tick');
         R.lastSec = sec;
-        if (R.timeLeft <= 0) this.finishRun('time');
+        // a delivery has no second way to lose: when the clock is out, the avalanche comes for the rider
+        if (R.timeLeft <= 0 && !cfg.aval) this.finishRun('time');
       }
       if (p.d >= cfg.len) this.finishRun('line');
       this.updateHints();
       // the delivery night runs out into the dawn
-      if (this.modeId === 'delivery') this.sky.blend('night', 'dusk', smooth(0.3, 1, 1 - R.timeLeft / cfg.time));
+      if (this.modeId === 'delivery') this.sky.blend('night', 'dusk', smooth(0.3, 1, 1 - Math.max(0, R.timeLeft) / cfg.time));
     } else {
       R.endT += dt;
       // the snow that caught the rider rolls on over him
@@ -264,6 +277,7 @@ export class Game {
     h.setScore(R.score);
     h.setCookies(R.cookies);
     h.setGifts(R.gifts, R.quota);
+    h.setArches(R.arches, R.archAll, R.bump);
     if (cfg.time) {
       const s = Math.max(0, Math.ceil(R.timeLeft));
       h.setClock(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, s <= (this.modeId === 'delivery' ? 15 : 10), 1 - R.timeLeft / cfg.time);
@@ -285,7 +299,10 @@ export class Game {
         h.pop(t('q_done'), 'big gold');
         this.audio.sfx('quest');
       }
-      return [t('q_' + l.q, { n: fmt(l.n) }), fmt(v) + ' / ' + fmt(l.n), v >= l.n];
+      // a thing to find shows the way to it instead of a count
+      const f = v < l.n && l.q === 'find_' + R.find && this.findInfo();
+      const way = f && f.dist > 0 ? Math.round(f.dist / 10) * 10 + ' ' + t('m') + (f.side ? ' ' + t(f.side > 0 ? 'on_right' : 'on_left') : '') : null;
+      return [t('q_' + l.q, { n: fmt(l.n) }), way || fmt(v) + ' / ' + fmt(l.n), v >= l.n];
     }));
   }
 
@@ -305,7 +322,7 @@ export class Game {
       this.audio.rumble(0);
     }
     this.setState('finish');
-    this.audio.sfx(R.win && reason !== 'avalanche' ? 'win' : reason === 'time' && delivery ? 'toll' : 'fail');
+    this.audio.sfx(R.win && reason !== 'avalanche' ? 'win' : 'fail');
     if (R.win && delivery) this.fx.confetti(this.player.x, this.player.y + 4, -this.player.d - 4, 80);
   }
 
@@ -314,8 +331,9 @@ export class Game {
     const cfg = MODES[this.modeId];
     const delivery = this.modeId === 'delivery';
     const fail = !R.win;
-    const timeBonus = delivery && !fail ? Math.round(R.timeLeft * SCORE.timeBonus) : 0;
-    const total = Math.round(R.score + timeBonus);
+    const timeBonus = delivery && !fail ? Math.round(Math.max(0, R.timeLeft) * SCORE.timeBonus) : 0;
+    const archBonus = !fail && R.archAll && R.arches >= R.archAll ? SCORE.archAll : 0;
+    const total = Math.round(R.score + timeBonus + archBonus);
     const rank = fail ? '?' : RANKS[cfg.ranks.filter((x) => total >= x).length];
     const D = this.save.data;
     D.cookies += R.cookies;
@@ -326,15 +344,17 @@ export class Game {
     this.audio.rumble(0);
     const rows = [];
     if (delivery || R.gifts) rows.push([t('r_gifts'), delivery ? `${R.gifts} / ${R.quota}` : String(R.gifts)]);
+    rows.push([t('r_arches'), R.archAll ? `${R.arches} / ${R.archAll}` : String(R.arches)]);
     rows.push([t('r_combo'), fmt(R.bestCombo)], [t('r_tricks'), fmt(R.bestTrick)], [t('r_cookies'), '+' + R.cookies]);
     if (delivery && !fail) rows.push([t('r_time'), '+' + fmt(timeBonus)]);
+    if (archBonus) rows.push([t('r_archall'), '+' + fmt(archBonus)]);
     for (const l of letters) rows.push([t('r_letter'), t('q_' + l.q, { n: fmt(l.n) })]);
     let title = t(delivery ? 'win' : R.reason === 'avalanche' ? 'lose_aval' : this.modeId === 'free' ? 'done_free' : 'done_trick');
     let desc = letters.length ? t('r_mail') : '';
     if (fail) {
-      const why = R.reason === 'time' ? 'lose_time' : R.reason === 'avalanche' ? 'lose_aval' : 'lose_gifts';
+      const why = R.reason === 'avalanche' ? 'lose_aval' : 'lose_gifts';
       title = t(why);
-      desc = t(why + '_d', { q: R.quota, n: R.gifts });
+      desc = t(R.late && why === 'lose_aval' ? 'lose_late_d' : why + '_d', { q: R.quota, n: R.gifts });
     }
     this.hud.show(false);
     this.hud.lines(0);
@@ -418,4 +438,4 @@ export class Game {
   }
 }
 
-Object.assign(Game.prototype, rules);
+Object.assign(Game.prototype, rules, events);

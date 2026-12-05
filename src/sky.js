@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { PALETTES } from './config.js';
-import { cone, put, merge, flat } from './geo.js';
+import { flat } from './geo.js';
 import { toon, noInk, LOOK } from './post.js';
-import { rng } from './util.js';
+import { rng, TAU } from './util.js';
 
 const raw = (hex, v = new THREE.Vector3()) => v.set(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
 const ca = new THREE.Color();
@@ -13,6 +13,70 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 const SHADOW_R = 48; // half-side of the square the sun shadow covers, metres
 const SHADOW_MAP = 1024;
+
+// The far ranges of Ile Alatau: a ring of faceted ridges that travels with
+// the camera. Foothills stand in front of the main crest; snow lies above a
+// line wherever a face is not too steep to hold it.
+function ranges(r) {
+  const NA = 168;
+  const ROWS = [0, 0.1, 0.24, 0.4, 0.56, 0.7, 0.84, 1]; // across the range, from its foot to its back
+  // sharp tops and round saddles; whole numbers of waves close the ring
+  const ridged = (waves) => {
+    const ph = waves.map(() => r.range(0, TAU));
+    return (a) => waves.reduce((s, f, k) => s + (1 - Math.abs(Math.sin((a * f) / 2 + ph[k]))) / (k + 1), 0) / 2.08;
+  };
+  const crest = ridged([3, 8, 17, 31]);
+  const hills = ridged([5, 11, 23, 41]);
+  const grid = [];
+  for (let i = 0; i < NA; i++) {
+    grid.push(
+      ROWS.map((t, j) => {
+        const a = ((i + (j ? r.range(-0.3, 0.3) : 0)) / NA) * TAU;
+        const dist = 430 + 470 * t + r.range(-14, 14);
+        const tent = (c, w) => Math.max(0, 1 - Math.abs(t - c) / w);
+        // the range the piste looks at stands taller than the one behind
+        const top = (165 + 200 * crest(a)) * (1 + 0.25 * Math.max(0, -Math.cos(a)));
+        let h = (30 + 90 * hills(a)) * tent(0.24, 0.24) + top * tent(0.7, 0.5) ** 1.2;
+        if (j && j !== 5 && j < ROWS.length - 1) h *= r.range(0.78, 1.12);
+        return [Math.sin(a) * dist, h, Math.cos(a) * dist];
+      })
+    );
+  }
+  const pos = [];
+  const col = [];
+  const tri = (p, q, s) => {
+    va.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    vb.set(s[0] - p[0], s[1] - p[1], s[2] - p[2]);
+    const steep = va.cross(vb).normalize().y < 0.33;
+    const h = (p[1] + q[1] + s[1]) / 3;
+    ca.set(h > 125 + r.range(0, 45) && !steep ? 0xf3f7ff : h > 95 ? r.pick([0x5a78b0, 0x4d6aa2]) : r.pick([0x3d5690, 0x33497c]));
+    for (const v of [p, q, s]) {
+      pos.push(v[0], v[1] - 150, v[2]);
+      col.push(ca.r, ca.g, ca.b);
+    }
+  };
+  for (let i = 0; i < NA; i++) {
+    for (let j = 0; j < ROWS.length - 1; j++) {
+      const A = grid[i][j];
+      const B = grid[(i + 1) % NA][j];
+      const C = grid[(i + 1) % NA][j + 1];
+      const D = grid[i][j + 1];
+      if ((i + j) % 2) tri(A, D, B), tri(B, D, C);
+      else tri(A, D, C), tri(A, C, B);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // Lit as if the slopes lay flatter: a wall this steep would take almost no
+  // light from the sky, and far snow has to read as bright as the piste.
+  const n = flat(g).attributes.normal;
+  for (let i = 0; i < n.count; i++) {
+    va.set(n.getX(i) * 0.4, n.getY(i), n.getZ(i) * 0.4).normalize();
+    n.setXYZ(i, va.x, va.y, va.z);
+  }
+  return g;
+}
 
 export class Sky {
   constructor(scene) {
@@ -47,17 +111,8 @@ export class Sky {
     );
     this.dome.renderOrder = -10;
 
-    // far peaks of Ile Alatau: a ring that travels with the camera
     const r = rng(2027);
-    const peaks = [];
-    for (let k = 0; k < 46; k++) {
-      const a = (k / 46) * Math.PI * 2 + r.range(-0.05, 0.05);
-      const dist = r.range(560, 780);
-      const h = r.range(150, 330) * (Math.cos(a) < -0.2 ? 1.25 : 0.9);
-      const g = cone(r.range(150, 250), h, 5, 0x3f5f95, 0xffffff);
-      peaks.push(put(g, Math.sin(a) * dist, h / 2 - 150, Math.cos(a) * dist, 0, r.range(0, 3), 0));
-    }
-    this.peaks = new THREE.Mesh(flat(merge(peaks)), noInk(toon({ vertexColors: true, fog: false })));
+    this.peaks = new THREE.Mesh(ranges(r), noInk(toon({ vertexColors: true, fog: false })));
     this.peaks.renderOrder = -9;
 
     const sp = [];

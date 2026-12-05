@@ -98,7 +98,10 @@ nav .row::before, nav .row::after,
 .chip { display: inline-flex; align-items: center; gap: .35em; font-size: 1.5em; margin-top: .2em; font-variant-numeric: tabular-nums; }
 .chip svg { width: 1.05em; height: 1.05em; flex: none; }
 .chip em { font-size: .7em; opacity: .85; }
-#h-giftbox.done { color: #b3261b; }
+#h-giftbox.done, #h-archbox.done { color: #b3261b; }
+#h-archbox.bump span { animation: archpop .25s steps(3); }
+@keyframes archpop { from { transform: scale(1.5); } to { transform: scale(1); } }
+#h-archbox span { display: inline-block; }
 #h-quests { display: flex; flex-direction: column; align-items: flex-end; max-width: min(21em, 62vw); }
 #h-quests div { display: flex; gap: .8em; justify-content: space-between; align-items: baseline; font-size: .95em; padding: .22em .7em .26em; margin-top: .4em; text-transform: none; }
 #h-quests b { white-space: nowrap; text-transform: uppercase; font-variant-numeric: tabular-nums; }
@@ -124,6 +127,8 @@ nav .row::before, nav .row::after,
 
 #h-combo { position: absolute; left: 50%; top: 13%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .15s; }
 #h-combo.on { opacity: 1; }
+/* a tall narrow screen: the letters reach under the middle, so the combo sits below them */
+@media (max-aspect-ratio: 4/5) { #h-combo { top: 18%; } }
 #h-mult { font-size: 2.2em; color: var(--gold); margin-right: .3em; }
 #h-pot { font-size: 3.2em; font-variant-numeric: tabular-nums; }
 #h-combo .bar { width: 9em; margin: .1em auto 0; height: .4em; outline: 0; }

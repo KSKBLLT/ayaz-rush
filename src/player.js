@@ -76,14 +76,15 @@ export class Player {
     return this.timeToLand() >= TRICK.dur[TRICKS[n].kind] * TRICK.landGrace + 0.06;
   }
 
-  // n is an index into TRICKS. A circle trick takes over whatever is turning.
+  // n is an index into TRICKS. A trick that has started is always brought
+  // round; the next one waits its turn, and a circle keeps its place in line.
   tryTrick(n) {
     if (this.grounded || this.crashT > 0) return;
-    const circle = TRICKS[n].kind === 3;
-    if (this.trick && !circle) return void (this.queued = n);
-    if (!this.canStart(n)) return;
-    if (circle) this.queued = -1;
-    this.start(n);
+    if (this.trick) {
+      if (this.queued < 0 || TRICKS[this.queued].kind !== 3) this.queued = n;
+      return;
+    }
+    if (this.canStart(n)) this.start(n);
   }
 
   start(n) {
@@ -156,7 +157,7 @@ export class Player {
     this.d += this.v * dt;
 
     const u = this.x - centerX(this.d);
-    const hw = halfWidth(this.d);
+    const hw = halfWidth(this.d, u < 0 ? -1 : 1);
     this.offPiste = Math.abs(u) > hw + 0.5;
     // The bank leans the rider back to the piste before the hard stop:
     // houses and lamp posts stand just beyond it.

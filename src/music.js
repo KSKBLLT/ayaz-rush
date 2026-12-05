@@ -3,6 +3,7 @@ const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const has = (pattern, step) => pattern[step] && pattern[step] !== '.';
 
 export const TRACKS = [
+  { id: 'kui', name: 'ҚОҢЫРАУ КҮЙІ 172', bpm: 172 },
   { id: 'snow', name: 'ҚАРЛЫ ТҮС 172', bpm: 172 },
   { id: 'liquid', name: 'LIQUID ШЫМБҰЛАҚ', bpm: 174 },
   { id: 'jungle', name: 'JUNGLE АЯЗ', bpm: 170 },
@@ -174,7 +175,123 @@ export class Music {
     this.A.osc('sine', mtof(midi) * 2, t + 0.04, dur * 0.6, 0.018 * v, { attack: 0.03, dest: this.out, rev: 0.5 });
   }
 
+  // A dombyra string: a click of noise goes round a delay line one period
+  // long and is softened on every pass (Karplus-Strong). Each pitch is
+  // rendered once; an upstroke gets its own, brighter click.
+  string(midi, up) {
+    const key = midi * 2 + (up ? 1 : 0);
+    if (!this._str) this._str = new Map();
+    if (this._str.has(key)) return this._str.get(key);
+    const C = this.A.ctx;
+    const n = Math.round(C.sampleRate / mtof(midi) + 0.5);
+    const buf = C.createBuffer(1, Math.floor(C.sampleRate * 0.6), C.sampleRate);
+    const d = buf.getChannelData(0);
+    let seed = key * 7919 + 1;
+    for (let i = 0; i < n; i++) {
+      seed = (seed * 16807) % 2147483647;
+      d[i] = seed / 1073741823.5 - 1;
+    }
+    for (let pass = up ? 1 : 3; pass > 0; pass--) for (let i = n - 1; i > 0; i--) d[i] = (d[i] + d[i - 1]) / 2;
+    for (let i = n; i < d.length; i++) d[i] = 0.494 * (d[i - n] + d[i - n + 1]);
+    const tail = Math.floor(d.length * 0.25);
+    for (let i = 0; i < tail; i++) d[d.length - 1 - i] *= i / tail;
+    // the averaging takes half a sample off the period: the rate puts the pitch back
+    const str = { buf, rate: (mtof(midi) * (n - 0.5)) / C.sampleRate };
+    this._str.set(key, str);
+    return str;
+  }
+  get dombyraBus() {
+    if (this._dom) return this._dom;
+    const C = this.A.ctx;
+    const body = C.createBiquadFilter(); // the wooden belly
+    body.type = 'peaking';
+    body.frequency.value = 360;
+    body.Q.value = 1.1;
+    body.gain.value = 6;
+    const lp = C.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 4600;
+    const room = C.createGain();
+    room.gain.value = 0.14;
+    body.connect(lp);
+    lp.connect(this.out);
+    lp.connect(room);
+    room.connect(this.A.rev);
+    return (this._dom = body);
+  }
+  // One stroke across both strings. Down meets the low string first; up
+  // meets the high one and is lighter. A new stroke stops the last one, as
+  // a finger does on a real string.
+  strum(t, hi, lo, v = 1, up = false) {
+    const C = this.A.ctx;
+    for (const g of this._ring || []) g.gain.setTargetAtTime(0, t, 0.006);
+    this._ring = [];
+    for (const [midi, off, lvl] of up ? [[hi, 0, 0.8], [lo, 0.011, 0.3]] : [[lo, 0, 0.55], [hi, 0.013, 1]]) {
+      if (!midi) continue;
+      const str = this.string(midi, up);
+      const src = C.createBufferSource();
+      src.buffer = str.buf;
+      src.playbackRate.value = str.rate;
+      const g = C.createGain();
+      g.gain.value = 0.5 * v * lvl;
+      src.connect(g);
+      g.connect(this.dombyraBus);
+      src.start(t + off);
+      this._ring.push(g);
+    }
+    if (!up) this.A.noise(t, 0.012, 0.05 * v, { type: 'bandpass', f: 1700, q: 1, dest: this.dombyraBus }); // nails on the soundboard
+  }
+
   // ---- tracks ------------------------------------------------------------
+  // «Jingle Bells» (J. Pierpont, 1857, public domain) played the way a kui
+  // is: the tune on the upper string of a dombyra, a drone on the lower one
+  // and a galloping strum that never stops. Chorus, then verse; a bar of the
+  // tune takes two bars of the break, and each letter is an eighth note.
+  kui(step, t, dur) {
+    const TUNE = [
+      'b.b.b...', 'b.b.b...', 'b.d.g..a', 'b.......', 'c.c.c..c', 'c.b.b.bb', 'b.a.a.b.', 'a...d...',
+      'b.b.b...', 'b.b.b...', 'b.d.g..a', 'b.......', 'c.c.c..c', 'c.b.b.bb', 'd.d.c.a.', 'g.......',
+      'D.b.a.g.', 'D.....DD', 'D.b.a.g.', 'E.....E.', 'E.c.b.a.', 'F.......', 'd.d.c.a.', 'b.......',
+      'D.b.a.g.', 'D.......', 'D.b.a.g.', 'E.....E.', 'E.c.b.a.', 'd.d.d.d.', 'e.d.c.a.', 'g...d...',
+    ];
+    const CHORD = 'GGGGCGADGGGGCGDGGGGCCDDGGGGCCDDG';
+    const NOTE = { D: 50, E: 52, F: 54, g: 55, a: 57, b: 59, c: 60, d: 62, e: 64 };
+    // bass, drone string, pad
+    const HARM = { G: [43, 50, [55, 59, 62]], C: [36, 52, [55, 60, 64]], D: [38, 50, [54, 57, 62]], A: [33, 52, [57, 61, 64]] };
+    const pos = step % (TUNE.length * 32);
+    const mb = Math.floor(pos / 32);
+    const s = step % 16;
+    const bar = Math.floor(step / 16);
+    const quiet = this.menu ? 0.5 : 1;
+    const [bass, drone, chord] = HARM[CHORD[mb]];
+
+    const fill = bar % 4 === 3;
+    if (has(fill ? 'x.....x...x.....' : 'x.........x.....', s)) this.bkick(t, quiet);
+    const sn = (fill ? '....x..o.o..x.oo' : '....x.......x...')[s];
+    if (sn !== '.') this.bsnare(t, quiet * (sn === 'x' ? 1 : 0.34));
+    if (s % 2 === 0) this.ride(t, quiet * (s % 4 === 0 ? 0.8 : 0.45));
+    if (s % 4 === 0) this.jingle(t, 0.12);
+    else if (s % 4 === 2) this.jingle(t, 0.06);
+    if (s === 0) this.sub(t, bass, dur * 6);
+    if (s === 10) this.sub(t, bass + (bar % 2 ? 7 : 0), dur * 4, 0.8);
+    if (pos % 32 === 0) this.pad(t, chord, dur * 32, 0.5);
+
+    // the gallop: a full downstroke on the beat, then a light down and an up
+    let e = Math.floor((pos % 32) / 4);
+    const q = pos % 4;
+    const fresh = TUNE[mb][e] !== '.' && q === 0;
+    while (TUNE[mb][e] === '.') e--;
+    const note = NOTE[TUNE[mb][e]];
+    if (q === 0) this.strum(t, note, drone, fresh ? 1 : 0.5);
+    else if (q === 2) this.strum(t, note, 0, 0.36);
+    else if (q === 3) this.strum(t, note, drone, 0.42, true);
+    if (this.swag) {
+      if (fresh) this.bell(t, note + 24, 0.7);
+      if (pos % 64 === 0) this.crash(t);
+      if (s % 2) this.hat(t, 0.3);
+    }
+  }
+
   // Atmospheric jungle: a chopped break under slow wide chords, glass bells
   // and a soft lead. Sixteen bars; the lead enters in the second eight.
   snow(step, t, dur) {

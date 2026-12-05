@@ -1,4 +1,5 @@
 import { YARD } from './i18n-yard.js';
+import { RUN } from './i18n-run.js';
 
 export const LANGS = ['ru', 'kk', 'en'];
 
@@ -7,7 +8,7 @@ const S = {
     sub: 'Шымбулак · в ночь на 2027',
     play: 'Играть', mode: 'Режим', music: 'Музыка', board: 'Доска', records: 'Рекорды', lang: 'Язык',
     m_delivery: 'Доставка', m_free: 'Фрирайд', m_trick: 'Трюк-атака',
-    d_delivery: 'Три минуты до рассвета. Каждый трюк с трамплина отправляет подарок в дом. Успей на Медеу и не дай лавине догнать.',
+    d_delivery: 'Через три минуты лавина сойдёт на Медеу. Трюк с трамплина отправляет подарок в дом. Пройди арки и будь в деревне раньше лавины.',
     d_free: 'Без часов и без финиша. Лавина идёт всё быстрее: сколько продержишься?',
     d_trick: '90 секунд. Трамплинов больше, считаем только очки.',
     b_classic: 'Классика', b_shakhter: 'Шахтёр', b_tulpar: 'Тулпар', b_barys: 'Барыс',
@@ -19,9 +20,8 @@ const S = {
     score: 'Очки', gifts: 'Подарки', none: 'Пока пусто. Первый заезд за тобой.',
     paused: 'Пауза', resume: 'Дальше', restart: 'Заново', tomenu: 'В меню', endrun: 'Закончить заезд',
     again: 'Ещё раз', next: 'Во двор',
-    win: 'Успел до рассвета', lose_time: 'Рассвело', lose_gifts: 'Не все дождались подарка',
+    win: 'Успел раньше лавины', lose_gifts: 'Не все дождались подарка',
     done_free: 'Заезд окончен', done_trick: 'Время вышло',
-    lose_time_d: 'Солнце взошло раньше финиша. Тяни вверх, чтобы ехать быстрее.',
     lose_gifts_d: 'Нужно {q} подарков, отправлено {n}. Каждый трюк с трамплина отправляет один.',
     r_gifts: 'Подарки', r_tricks: 'Лучший трюк', r_combo: 'Лучшее комбо', r_time: 'Бонус за время', r_total: 'Итог',
     newrec: 'Новый рекорд',
@@ -30,7 +30,7 @@ const S = {
     h_trick: 'В воздухе веди палец в любую сторону: это трюк', h_trick_k: 'В воздухе жми стрелки: у каждой свой трюк',
     h_land: 'Докрути трюк до приземления',
     h_speed: 'Тяни вверх: быстрее. Вниз: тормоз', h_speed_k: 'W: быстрее. S: тормоз',
-    h_goal: 'Развези {q} подарков до рассвета',
+    h_goal: 'Развези {q} подарков и уйди от лавины',
     h_free: 'Уходи от лавины как можно дальше', h_trickmode: 'Набери максимум очков за 90 секунд',
     clean: 'Чисто', bail: 'Не докрутил', near: 'Впритирку', over: 'Перелёт',
     launch2: 'Идеальный вылет', launch1: 'Хороший вылет', shield: 'Молоко спасло', banked: 'В копилку',
@@ -52,7 +52,7 @@ const S = {
     sub: 'Шымбұлақ · 2027 жылға қараған түн',
     play: 'Ойнау', mode: 'Режим', music: 'Музыка', board: 'Тақтай', records: 'Рекордтар', lang: 'Тіл',
     m_delivery: 'Жеткізу', m_free: 'Фрирайд', m_trick: 'Трюк-шабуыл',
-    d_delivery: 'Таң атқанша үш минут. Трамплиндегі әр трюк үйге сыйлық жібереді. Медеуге үлгер, көшкінге жеткізбе.',
+    d_delivery: 'Үш минуттан соң көшкін Медеуге жетеді. Трамплиндегі трюк үйге сыйлық жібереді. Аркалардан өтіп, ауылға көшкіннен бұрын жет.',
     d_free: 'Сағат та, мәре де жоқ. Көшкін үдей береді: қанша шыдайсың?',
     d_trick: '90 секунд. Трамплин көп, тек ұпай саналады.',
     b_classic: 'Классика', b_shakhter: 'Шахтёр', b_tulpar: 'Тұлпар', b_barys: 'Барыс',
@@ -64,9 +64,8 @@ const S = {
     score: 'Ұпай', gifts: 'Сыйлықтар', none: 'Әзірге бос. Алғашқы жарыс сенікі.',
     paused: 'Үзіліс', resume: 'Жалғастыру', restart: 'Қайтадан', tomenu: 'Мәзірге', endrun: 'Жарысты аяқтау',
     again: 'Тағы бір рет', next: 'Аулаға',
-    win: 'Таң атқанша үлгердің', lose_time: 'Таң атты', lose_gifts: 'Бәрі сыйлық ала алмады',
+    win: 'Көшкіннен бұрын жеттің', lose_gifts: 'Бәрі сыйлық ала алмады',
     done_free: 'Жарыс аяқталды', done_trick: 'Уақыт бітті',
-    lose_time_d: 'Күн мәреден бұрын шықты. Жылдамдау үшін жоғары тарт.',
     lose_gifts_d: '{q} сыйлық керек, {n} жіберілді. Трамплиндегі әр трюк бір сыйлық жібереді.',
     r_gifts: 'Сыйлықтар', r_tricks: 'Үздік трюк', r_combo: 'Үздік комбо', r_time: 'Уақыт бонусы', r_total: 'Қорытынды',
     newrec: 'Жаңа рекорд',
@@ -75,7 +74,7 @@ const S = {
     h_trick: 'Әуеде саусақты кез келген жаққа тарт: бұл трюк', h_trick_k: 'Әуеде бағдаршаларды бас: әрқайсысы бөлек трюк',
     h_land: 'Қонғанша трюкті аяқта',
     h_speed: 'Жоғары тарт: жылдам. Төмен: тежеу', h_speed_k: 'W: жылдам. S: тежеу',
-    h_goal: 'Таң атқанша {q} сыйлық тарат',
+    h_goal: '{q} сыйлық таратып, көшкіннен құтыл',
     h_free: 'Көшкіннен барынша алысқа кет', h_trickmode: '90 секундта барынша көп ұпай жина',
     clean: 'Таза', bail: 'Айналып үлгермедің', near: 'Жанап өттің', over: 'Үстінен',
     launch2: 'Мінсіз ұшу', launch1: 'Жақсы ұшу', shield: 'Сүт құтқарды', banked: 'Қоржынға',
@@ -97,7 +96,7 @@ const S = {
     sub: 'Shymbulak · New Year night 2027',
     play: 'Play', mode: 'Mode', music: 'Music', board: 'Board', records: 'Records', lang: 'Language',
     m_delivery: 'Delivery', m_free: 'Free ride', m_trick: 'Trick attack',
-    d_delivery: 'Three minutes until dawn. Every trick off a kicker sends a gift to a house. Reach Medeu and stay ahead of the avalanche.',
+    d_delivery: 'In three minutes the avalanche comes down on Medeu. A trick off a kicker sends a gift to a house. Ride the arches and reach the village first.',
     d_free: 'No clock, no finish line. The avalanche keeps getting faster: how long can you last?',
     d_trick: '90 seconds. More kickers, only the score counts.',
     b_classic: 'Classic', b_shakhter: 'Shakhter', b_tulpar: 'Tulpar', b_barys: 'Barys',
@@ -109,9 +108,8 @@ const S = {
     score: 'Score', gifts: 'Gifts', none: 'Nothing yet. The first run is yours.',
     paused: 'Paused', resume: 'Resume', restart: 'Restart', tomenu: 'Menu', endrun: 'End the run',
     again: 'Again', next: 'To the yard',
-    win: 'Made it before dawn', lose_time: 'The sun is up', lose_gifts: 'Some homes got no gift',
+    win: 'Beat the avalanche', lose_gifts: 'Some homes got no gift',
     done_free: 'Run over', done_trick: 'Time is up',
-    lose_time_d: 'The sun rose before the finish. Pull up to ride faster.',
     lose_gifts_d: 'You need {q} gifts and sent {n}. Every trick off a kicker sends one.',
     r_gifts: 'Gifts', r_tricks: 'Best trick', r_combo: 'Best combo', r_time: 'Time bonus', r_total: 'Total',
     newrec: 'New record',
@@ -120,7 +118,7 @@ const S = {
     h_trick: 'In the air, drag any way: that is a trick', h_trick_k: 'In the air, press arrows: each one is its own trick',
     h_land: 'Finish the rotation before you land',
     h_speed: 'Pull up: faster. Down: brake', h_speed_k: 'W: faster. S: brake',
-    h_goal: 'Deliver {q} gifts before dawn',
+    h_goal: 'Deliver {q} gifts and outrun the avalanche',
     h_free: 'Get as far from the avalanche as you can', h_trickmode: 'Score as much as you can in 90 seconds',
     clean: 'Clean', bail: 'Under-rotated', near: 'Near miss', over: 'Cleared',
     launch2: 'Perfect launch', launch1: 'Good launch', shield: 'Milk saved you', banked: 'Banked',
@@ -140,7 +138,7 @@ const S = {
   },
 };
 
-for (const l in YARD) Object.assign(S[l], YARD[l]);
+for (const l in YARD) Object.assign(S[l], YARD[l], RUN[l]);
 
 let cur = 'ru';
 export const setLang = (l) => {

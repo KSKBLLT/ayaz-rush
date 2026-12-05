@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { CHUNK, VIEW_AHEAD, MODES, PALETTES } from './config.js';
 import { rng } from './util.js';
-import { centerX, halfWidth, terrainY, addRamp, dropRamps, rampH } from './course.js';
+import { centerX, halfWidth, terrainY, addRamp, dropRamps, dropLanes, rampH } from './course.js';
 import * as P from './props.js';
 import { QuadBuilder, matrix, merge, put, cyl, octa } from './geo.js';
 import { planChunk, zoneIndex } from './spawner.js';
 import { toon, tones, noInk, LOOK } from './post.js';
+import { extras } from './world-extra.js';
 
 const U = [-80, -62, -48, -38, -30, -26, -22, -18, -14, -10, -6, -2, 2, 6, 10, 14, 18, 22, 26, 30, 38, 48, 62, 80];
 const ROWS = 16;
@@ -86,12 +87,18 @@ export class World {
     this.modeId = 'delivery';
     this.seed = 1;
     this.smokeT = 0;
+    this.opts = {};
+    this.initExtras();
   }
 
-  // pool: the pickups that may lie on the piste in this run
-  reset(modeId, seed, d = 0, pool = ['milk']) {
+  // pool: the pickups that may lie on the piste in this run.
+  // opts: what the letters in hand ask of it, { want: a mini-game, find: a lost thing }
+  reset(modeId, seed, d = 0, pool = ['milk'], opts = {}) {
     for (const i of [...this.chunks.keys()]) this.drop(i);
     dropRamps(() => false);
+    dropLanes(() => false);
+    this.rival.visible = false;
+    this.opts = opts;
     this.modeId = modeId;
     this.seed = seed;
     this.pool = pool;
@@ -107,6 +114,7 @@ export class World {
       if (o.geometry && !o.userData.shared) o.geometry.dispose();
     });
     dropRamps((r) => r.chunk !== i);
+    dropLanes((l) => l.chunk !== i);
     this.chunks.delete(i);
   }
 
@@ -124,7 +132,9 @@ export class World {
     const smoke = this.smokeT <= 0;
     if (smoke) this.smokeT = 0.45;
     const t = performance.now() / 1000;
+    this.moveRival(dt);
     for (const c of this.near(d, 30, 260)) {
+      this.animate(c, t);
       for (const p of c.powerups) if (!p.taken) p.mesh.rotation.y = t * 2.4;
       for (const h of c.houses) {
         const hop = h.cheer > 0 ? Math.abs(Math.sin(h.cheer * 9)) * 0.8 : Math.abs(Math.sin(t * 2.2 + h.d)) * 0.12;
@@ -151,7 +161,9 @@ export class World {
   }
 
   build(i) {
-    const plan = planChunk(i, this.modeId, this.seed, this.pool);
+    const plan = planChunk(i, this.modeId, this.seed, this.pool, this.opts);
+    const lane = plan.event ? this.openLane(plan.event) : null;
+    const inLane = lane && this.laneItems(plan, lane);
     const d0 = i * CHUNK;
     const r = rng(this.seed * 977 + i * 3571 + 5);
     const zone = zoneIndex(d0, this.modeId);
@@ -159,7 +171,7 @@ export class World {
     const lit = [];
     const glow = [];
     const lights = [];
-    const chunk = { i, group, colliders: [], cookies: [], cookieMesh: null, powerups: [], houses: [], pools: [] };
+    const chunk = { i, group, colliders: [], cookies: [], cookieMesh: null, powerups: [], houses: [], pools: [], arches: [], targets: [], rings: [], find: null };
     const X = (u, d) => centerX(d) + u;
 
     const place = (proto, x, d, ry = 0, s = 1, sink = 0) => {
@@ -181,7 +193,7 @@ export class World {
 
     // houses first, so bank trees can keep clear of them
     for (const h of plan.houses) {
-      const hw = halfWidth(h.d);
+      const hw = halfWidth(h.d, h.side);
       const x = X(h.side * (hw + 7.5), h.d);
       const proto = h.kind === 'yurt' ? this.proto.yurt : r.pick(this.proto.chalet);
       const m = place(proto, x, h.d, h.side > 0 ? -0.75 : 0.75, 1, 0.5);
@@ -204,21 +216,21 @@ export class World {
       const d = d0 + r.range(0, CHUNK);
       const a = r.range(3.5, 44);
       if (plan.houses.some((h) => h.side === side && Math.abs(h.d - d) < 10 && a < 17)) continue;
-      place(r.pick(this.proto.spruce), X(side * (halfWidth(d) + a), d), d, r.range(0, 6), r.range(0.75, 1.35), 0.3);
+      place(r.pick(this.proto.spruce), X(side * (halfWidth(d, side) + a), d), d, r.range(0, 6), r.range(0.75, 1.35), 0.3);
     }
     for (let k = 0; k < (zone === 0 ? 7 : 2); k++) {
       const side = r.chance(0.5) ? 1 : -1;
       const d = d0 + r.range(0, CHUNK);
-      place(r.pick(this.proto.rocks), X(side * (halfWidth(d) + r.range(4, 40)), d), d, r.range(0, 6), r.range(1, 2.6), 0.2);
+      place(r.pick(this.proto.rocks), X(side * (halfWidth(d, side) + r.range(4, 40)), d), d, r.range(0, 6), r.range(1, 2.6), 0.2);
     }
-    place(this.proto.lamp, X(-(halfWidth(d0 + 20) + 4.5), d0 + 20), d0 + 20, 0);
-    place(this.proto.lamp, X(halfWidth(d0 + 60) + 4.5, d0 + 60), d0 + 60, Math.PI);
+    place(this.proto.lamp, X(-(halfWidth(d0 + 20, -1) + 4.5), d0 + 20), d0 + 20, 0);
+    place(this.proto.lamp, X(halfWidth(d0 + 60, 1) + 4.5, d0 + 60), d0 + 60, Math.PI);
 
     if (i > 0 && i % 3 === 1 && plan.kind !== 'finish') this.garland(d0 + 40, 6.5, lit, glow, lights, i);
     if (i > 0 && i % 5 === 2) {
       const side = i % 2 ? 1 : -1;
       const d = d0 + 34;
-      const x = X(side * (halfWidth(d) + 13), d);
+      const x = X(side * (halfWidth(d, side) + 13), d);
       const y = terrainY(x, d);
       const idx = Math.floor(i / 5) % SIGNS.length;
       const s = P.signMesh('bb' + idx, SIGNS[idx], 9, 4.5, SIGN_COLORS[idx % 4]);
@@ -260,7 +272,7 @@ export class World {
 
     // kickers
     for (const k of plan.ramps) {
-      const ramp = { x: X(k.u, k.d + k.len / 2), d: k.d, len: k.len, w: k.w, h: k.h, big: !!k.big, chunk: i, used: false };
+      const ramp = { x: X(k.u, k.d + k.len / 2), d: k.d, len: k.len, w: k.w, h: k.h, big: !!k.big, lane: !!k.lane, chunk: i, used: false };
       addRamp(ramp);
       group.add(new THREE.Mesh(this.rampGeo(ramp), this.matRamp));
       // flags at the lip: a kicker has to be seen from far up the piste
@@ -292,6 +304,8 @@ export class World {
       chunk.powerups.push({ x, y, d: pu.d, type: pu.type, mesh, taken: false });
     }
 
+    this.buildExtras(plan, chunk, { group, place, lit, lights, X }, lane, inLane);
+
     if (lit.length) group.add(new THREE.Mesh(merge(lit), this.matLit));
     group.traverse((o) => {
       if (o.isMesh) o.receiveShadow = true;
@@ -316,7 +330,6 @@ export class World {
     for (let iz = 0; iz <= ROWS; iz++) {
       const d = d0 + (iz * CHUNK) / ROWS;
       const cx = centerX(d);
-      const hw = halfWidth(d);
       for (let ix = 0; ix < nx; ix++) {
         const x = cx + U[ix];
         const y = terrainY(x, d);
@@ -329,7 +342,7 @@ export class World {
         nor[p] = -fx * inv;
         nor[p + 1] = inv;
         nor[p + 2] = fd * inv;
-        const a = Math.max(0, Math.abs(U[ix]) - hw);
+        const a = Math.max(0, Math.abs(U[ix]) - halfWidth(d, Math.sign(U[ix])));
         const grain = 0.5 + 0.5 * Math.sin(x * 1.7 + d * 0.9) * Math.sin(d * 0.37 + ix);
         c.copy(snow).lerp(shade, Math.min(0.62, 0.05 + grain * 0.07 + a * 0.028));
         col[p] = c.r;
@@ -378,9 +391,8 @@ export class World {
   }
 
   garland(d, h, lit, glow, lights, salt = 0) {
-    const hw = halfWidth(d) + 5;
-    const xl = centerX(d) - hw;
-    const xr = centerX(d) + hw;
+    const xl = centerX(d) - halfWidth(d, -1) - 5;
+    const xr = centerX(d) + halfWidth(d, 1) + 5;
     const yl = terrainY(xl, d);
     const yr = terrainY(xr, d);
     lit.push(put(cyl(0.1, 0.14, h + 0.6, 5, 0x171a46, 0x4a4f7a), xl, yl + h / 2, -d), put(cyl(0.1, 0.14, h + 0.6, 5, 0x171a46, 0x4a4f7a), xr, yr + h / 2, -d));
@@ -398,7 +410,7 @@ export class World {
 
   gondola(d0, lit, glow, lights) {
     const top = (d) => {
-      const x = centerX(d) + halfWidth(d) + 22;
+      const x = centerX(d) + halfWidth(d, 1) + 22;
       return [x, terrainY(x, d) + 14.3, -d];
     };
     const a = top(d0 + 10);
@@ -433,39 +445,6 @@ export class World {
       lights.push([px, y + 5.15, -d + 0.1, 2.4, c.r + 0.25, c.g + 0.25, c.b + 0.25]);
     }
   }
-
-  finish(group, lit, glow, lights, d0, r, pools) {
-    this.gate(group, lit, glow, lights, d0, 'finish', ['ФИНИШ', 'МЕДЕУ · 1691 м']);
-    const X = (u, d) => centerX(d) + u;
-    const place = (proto, u, d, ry, s = 1) => {
-      const x = X(u, d);
-      const m = matrix(x, terrainY(x, d) - 0.3, -d, ry, s);
-      lit.push(proto.lit.clone().applyMatrix4(m));
-      if (proto.glow) glow.push(proto.glow.clone().applyMatrix4(m));
-      for (const l of proto.lights || []) {
-        vTmp.set(l[0], l[1], l[2]).applyMatrix4(m);
-        lights.push([vTmp.x, vTmp.y, vTmp.z, l[3], l[4], l[5], l[6]]);
-      }
-      if (proto.pool) {
-        vTmp.set(proto.pool[0], 0, proto.pool[1]).applyMatrix4(m);
-        pools.push([vTmp.x, vTmp.z, proto.pool[2] * s, d]);
-      }
-    };
-    place(this.proto.bigTree, 0, d0 + 96, 0);
-    place(this.proto.yurt, -13, d0 + 62, 0.9);
-    place(this.proto.chalet[0], 13, d0 + 58, -0.9);
-    place(this.proto.chalet[1], -15, d0 + 30, 0.8);
-    place(this.proto.yurt, 15, d0 + 28, -0.9);
-    for (const side of [-1, 1]) place(this.proto.guard, side * (halfWidth(d0) + 1.2), d0 + 2.5, side * -0.5);
-    place(this.proto.deer, -5.2, d0 + 90, 2.5);
-    place(this.proto.deer, -7.4, d0 + 92.5, 2.9);
-    place(this.proto.sled, -6.8, d0 + 95.5, 2.7);
-    for (let k = 0; k < 16; k++) {
-      const side = k % 2 ? 1 : -1;
-      const d = d0 + 8 + k * 4.2;
-      place({ lit: r.pick(this.proto.npc) }, side * r.range(8, 10.5), d, side > 0 ? -1.2 : 1.2);
-    }
-    this.garland(d0 + 40, 7, lit, glow, lights, 2);
-    this.garland(d0 + 74, 7, lit, glow, lights, 4);
-  }
 }
+
+Object.assign(World.prototype, extras);
