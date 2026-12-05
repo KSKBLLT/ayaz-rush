@@ -6,7 +6,6 @@
   <meta name="theme-color" content="#171a46">
   <title>AYAZ RUSH</title>
   <link rel="stylesheet" href="src/style.css">
-  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -71,6 +70,16 @@
     </div>
   </section>
 
-  <script type="module" src="src/main.js"></script>
+  <div id="fatal" hidden></div>
+  <script>
+    // If the game cannot start, say why instead of leaving a dark screen.
+    addEventListener('error', function (e) {
+      var f = document.getElementById('fatal');
+      f.hidden = false;
+      f.textContent = 'Игра не запустилась: ' + (e.message || 'ошибка загрузки') + '. Обнови страницу или открой в Chrome.';
+    }, true);
+  </script>
+  <!-- One plain script built from src/ (npm run build): it also runs when the file is opened from disk. -->
+  <script src="game.js"></script>
 </body>
 </html>

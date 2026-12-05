@@ -1,0 +1,11 @@
+{
+  "name": "ayaz-rush",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=iife --minify --alias:three=./vendor/three.module.min.js --outfile=game.js",
+    "dev": "esbuild src/main.js --bundle --format=iife --sourcemap --alias:three=./vendor/three.module.min.js --outfile=game.js --watch --servedir=."
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}

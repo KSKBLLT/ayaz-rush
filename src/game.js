@@ -347,7 +347,7 @@ export class Game {
       const tx = p.x + Math.sin(a) * r;
       const tz = -p.d + Math.cos(a) * r;
       const ty = Math.max(p.y + 1.7, terrainY(tx, -tz) + 1.2);
-      const k = this.snap ? 1e3 : 3;
+      const k = this.snap ? Infinity : 3;
       this.snap = false;
       cam.position.x = damp(cam.position.x, tx, k, dt);
       cam.position.y = damp(cam.position.y, ty, k, dt);

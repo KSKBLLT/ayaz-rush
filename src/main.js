@@ -67,9 +67,11 @@ const fast = Number(q.get('fast')) || 1;
 rider.setBoard(game.board());
 game.enterTitle(save.data.mode);
 
-let last = performance.now();
+// The first frame's timestamp can be earlier than any clock read here, so the
+// step is taken between frames only and kept inside sane bounds.
+let last = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = last ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 0.016;
   last = now;
   for (let i = 0; i < fast; i++) game.update(dt);
   renderer.render(scene, camera);
