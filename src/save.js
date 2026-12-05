@@ -1,5 +1,5 @@
 const KEY = 'ayaz-rush-v1';
-const DEF = { cookies: 0, boards: ['classic'], board: 'classic', lang: 'ru', track: 0, mode: 'delivery', scores: { delivery: [], free: [], trick: [] } };
+const DEF = { v: 2, cookies: 0, boards: ['classic'], board: 'classic', lang: 'ru', track: 0, mode: 'delivery', scores: { delivery: [], free: [], trick: [] } };
 
 // localStorage can be blocked in an embedded frame; then the save lives in memory.
 export class Save {
@@ -7,7 +7,12 @@ export class Save {
     this.data = structuredClone(DEF);
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) this.data = { ...this.data, ...JSON.parse(raw) };
+      if (raw) {
+        const old = JSON.parse(raw);
+        this.data = { ...this.data, ...old, v: DEF.v };
+        // the track list changed: an older save starts on the new first track
+        if (old.v !== DEF.v) this.data.track = 0;
+      }
       // saves from the first build counted mandarins
       if (this.data.mand) this.data.cookies += this.data.mand;
       delete this.data.mand;
