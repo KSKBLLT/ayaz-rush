@@ -1,0 +1,470 @@
+import * as THREE from 'three';
+import { CHUNK, VIEW_AHEAD, MODES, PALETTES } from './config.js';
+import { rng } from './util.js';
+import { centerX, halfWidth, terrainY, addRamp, dropRamps, rampH } from './course.js';
+import * as P from './props.js';
+import { QuadBuilder, matrix, merge, put, cyl, octa } from './geo.js';
+import { planChunk, zoneIndex, countHouses } from './spawner.js';
+
+const U = [-80, -62, -48, -38, -30, -26, -22, -18, -14, -10, -6, -2, 2, 6, 10, 14, 18, 22, 26, 30, 38, 48, 62, 80];
+const ROWS = 16;
+const SIGNS = [
+  ['ГДЕ-ГДЕ?', 'В КАРАГАНДЕ!', '1000 км по прямой'],
+  ['BAURSAK', 'ENERGY · 174 BPM'],
+  ['ҚАРАҒАНДЫ', 'КӨМІРІ', 'жылу әр үйге'],
+  ['ЖАҢА ЖЫЛ', '2027', 'құтты болсын!'],
+  ['ТЕМІРТАУ', 'STEEL BOARDS', 'не гнутся с 1960'],
+  ['ҚЫМЫЗ', 'COLA · вкус степи'],
+  ['ШЫМБҰЛАҚ', '2260 м'],
+  ['МЕДЕУ', '1691 м · каток'],
+];
+const SIGN_COLORS = [
+  ['#171a46', '#fff3dc', '#e23b2e'],
+  ['#e23b2e', '#fff3dc', '#171a46'],
+  ['#ffc531', '#171a46', '#e23b2e'],
+  ['#fff3dc', '#171a46', '#2a7fbf'],
+];
+const vTmp = new THREE.Vector3();
+
+// Groomed snow: corduroy lines down the fall line plus specks and wind
+// ridges across it, so the ground visibly streams past at speed.
+function snowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff';
+  x.fillRect(0, 0, 256, 256);
+  let s = 7;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  x.fillStyle = 'rgba(120,140,220,0.10)';
+  for (let i = 0; i < 256; i += 8) x.fillRect(i, 0, 3, 256);
+  for (let i = 0; i < 70; i++) {
+    x.fillStyle = `rgba(90,110,200,${0.08 + r() * 0.14})`;
+    x.fillRect(r() * 256, r() * 256, 10 + r() * 40, 2 + r() * 2);
+  }
+  for (let i = 0; i < 260; i++) {
+    x.fillStyle = r() > 0.5 ? 'rgba(80,100,190,0.22)' : 'rgba(255,255,255,0.9)';
+    x.fillRect(r() * 256, r() * 256, 2, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+export class World {
+  constructor(scene, fx) {
+    this.scene = scene;
+    this.fx = fx;
+    this.chunks = new Map();
+    this.matLit = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.matSnow = new THREE.MeshLambertMaterial({ vertexColors: true, map: snowTexture() });
+    this.matRamp = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
+    this.matDecal = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    this.proto = {
+      spruce: [P.spruce(9, 2.3), P.spruce(12, 2.7), P.spruce(7, 2.1)],
+      tree: P.spruce(5.4, 1.5),
+      rock: P.rock(1),
+      snowman: P.snowman(),
+      fence: { 6: P.fence(6), 7: P.fence(7) },
+      lamp: P.lamp(),
+      chalet: [P.chalet(0x8a5a3c), P.chalet(0x9a4a3a), P.chalet(0x6f6a8a)],
+      yurt: P.yurt(),
+      pylon: P.pylon(),
+      cabin: P.cabin(),
+      bigTree: P.bigTree(),
+      mandarin: P.mandarinGeo(),
+      gift: P.giftGeo(),
+      power: { chai: P.powerGeo('chai'), magnet: P.powerGeo('magnet'), x2: P.powerGeo('x2') },
+      npc: [],
+    };
+    for (let k = 0; k < 4; k++) for (let c = 0; c < 3; c++) this.proto.npc.push(P.npc(k, k * 2 + c, c === 2));
+    this.modeId = 'delivery';
+    this.seed = 1;
+    this.houseTotal = 0;
+    this.smokeT = 0;
+  }
+
+  reset(modeId, seed, d = 0) {
+    for (const i of [...this.chunks.keys()]) this.drop(i);
+    dropRamps(() => false);
+    this.modeId = modeId;
+    this.seed = seed;
+    this.pal = PALETTES[MODES[modeId].palette];
+    this.houseTotal = countHouses(modeId, seed);
+    this.update(d, 0, true);
+  }
+
+  drop(i) {
+    const c = this.chunks.get(i);
+    if (!c) return;
+    this.scene.remove(c.group);
+    c.group.traverse((o) => {
+      if (o.isSprite) o.material.dispose();
+      else if (o.geometry && !o.userData.shared) o.geometry.dispose();
+    });
+    dropRamps((r) => r.chunk !== i);
+    this.chunks.delete(i);
+  }
+
+  update(d, dt, all = false) {
+    const a = Math.floor((d - 100) / CHUNK);
+    const b = Math.floor((d + VIEW_AHEAD) / CHUNK);
+    for (const i of [...this.chunks.keys()]) if (i < a || i > b) this.drop(i);
+    for (let i = a; i <= b; i++) {
+      if (this.chunks.has(i)) continue;
+      this.build(i);
+      if (!all) break; // one chunk per frame keeps the frame time flat
+    }
+    this.smokeT -= dt;
+    const smoke = this.smokeT <= 0;
+    if (smoke) this.smokeT = 0.45;
+    const t = performance.now() / 1000;
+    for (const c of this.near(d, 30, 260)) {
+      for (const p of c.powerups) if (!p.taken) p.mesh.rotation.y = t * 2.4;
+      for (const h of c.houses) {
+        if (h.state === 0) {
+          h.beacon.rotation.y = t * 1.6;
+          h.beacon.position.y = h.beaconY + Math.sin(t * 3 + h.d) * 0.3;
+        }
+        const hop = h.cheer > 0 ? Math.abs(Math.sin(h.cheer * 9)) * 0.8 : Math.abs(Math.sin(t * 2.2 + h.d)) * 0.12;
+        h.npc.position.y = h.npcY + hop;
+        if (h.cheer > 0) h.cheer -= dt;
+        if (smoke) this.fx.smoke(h.chimney.x, h.chimney.y, h.chimney.z);
+      }
+    }
+  }
+
+  *near(d, back, ahead) {
+    for (let i = Math.floor((d - back) / CHUNK); i <= Math.floor((d + ahead) / CHUNK); i++) {
+      const c = this.chunks.get(i);
+      if (c) yield c;
+    }
+  }
+
+  build(i) {
+    const plan = planChunk(i, this.modeId, this.seed);
+    const d0 = i * CHUNK;
+    const r = rng(this.seed * 977 + i * 3571 + 5);
+    const zone = zoneIndex(d0, this.modeId);
+    const group = new THREE.Group();
+    const lit = [];
+    const glow = [];
+    const lights = [];
+    const chunk = { i, group, colliders: [], mandarins: [], mandMesh: null, powerups: [], houses: [] };
+    const X = (u, d) => centerX(d) + u;
+
+    const place = (proto, x, d, ry = 0, s = 1, sink = 0) => {
+      const m = matrix(x, terrainY(x, d) - sink, -d, ry, s);
+      lit.push(proto.lit.clone().applyMatrix4(m));
+      if (proto.glow) glow.push(proto.glow.clone().applyMatrix4(m));
+      if (proto.lights) for (const l of proto.lights) {
+        vTmp.set(l[0], l[1], l[2]).applyMatrix4(m);
+        lights.push([vTmp.x, vTmp.y, vTmp.z, l[3] * s, l[4], l[5], l[6]]);
+      }
+      return m;
+    };
+
+    group.add(this.terrain(d0));
+
+    // houses first, so bank trees can keep clear of them
+    for (const h of plan.houses) {
+      const hw = halfWidth(h.d);
+      const x = X(h.side * (hw + 7.5), h.d);
+      const proto = h.kind === 'yurt' ? this.proto.yurt : r.pick(this.proto.chalet);
+      const m = place(proto, x, h.d, h.side > 0 ? -0.75 : 0.75, 1, 0.5);
+      const porch = new THREE.Vector3(...proto.porch).applyMatrix4(m);
+      const chimney = new THREE.Vector3(...proto.chimney).applyMatrix4(m);
+      const npc = new THREE.Mesh(r.pick(this.proto.npc), this.matLit);
+      npc.userData.shared = true;
+      const nx = X(h.side * (hw + 2.6), h.d - 2.5);
+      const npcY = terrainY(nx, h.d - 2.5);
+      npc.position.set(nx, npcY, -(h.d - 2.5));
+      npc.rotation.y = h.side > 0 ? -1.0 : 1.0;
+      const beacon = new THREE.Mesh(this.proto.gift, this.matLit);
+      beacon.userData.shared = true;
+      beacon.scale.setScalar(2.2);
+      const beaconY = terrainY(x, h.d) + 9.5;
+      beacon.position.set(x, beaconY, -h.d);
+      beacon.add(this.fx.glowSprite(0xffc531, 5));
+      group.add(npc, beacon);
+      // throw lane painted on the snow: cream is in range, gold is perfect
+      const sweet = h.d - 12;
+      const qb = new QuadBuilder();
+      for (let dd = h.d - 30; dd < h.d - 2; dd += 2) {
+        const col = Math.abs(dd + 1 - sweet) <= 4 ? 0xffc531 : 0xfff3dc;
+        const e = (q) => {
+          const xi = X(h.side * (halfWidth(q) - 3.2), q);
+          const xo = X(h.side * (halfWidth(q) - 1.2), q);
+          return [[xi, terrainY(xi, q) + 0.08, -q], [xo, terrainY(xo, q) + 0.08, -q]];
+        };
+        const [a, b] = e(dd);
+        const [c, dq] = e(dd + 1.5);
+        qb.quad(a, b, dq, c, col);
+      }
+      const decal = new THREE.Mesh(qb.build(), this.matDecal);
+      group.add(decal);
+      chunk.houses.push({ x, d: h.d, side: h.side, sweet, from: h.d - 30, to: h.d - 2, state: 0, cheer: 0, npc, npcY, beacon, beaconY, decal, porch, chimney });
+    }
+
+    // scenery on the banks
+    const treeN = [7, 18, 10][zone];
+    for (let k = 0; k < treeN; k++) {
+      const side = r.chance(0.5) ? 1 : -1;
+      const d = d0 + r.range(0, CHUNK);
+      const a = r.range(3.5, 44);
+      if (plan.houses.some((h) => h.side === side && Math.abs(h.d - d) < 10 && a < 17)) continue;
+      place(r.pick(this.proto.spruce), X(side * (halfWidth(d) + a), d), d, r.range(0, 6), r.range(0.75, 1.35), 0.3);
+    }
+    for (let k = 0; k < (zone === 0 ? 7 : 2); k++) {
+      const side = r.chance(0.5) ? 1 : -1;
+      const d = d0 + r.range(0, CHUNK);
+      place(this.proto.rock, X(side * (halfWidth(d) + r.range(4, 40)), d), d, r.range(0, 6), r.range(1, 2.6), 0.2);
+    }
+    place(this.proto.lamp, X(-(halfWidth(d0 + 20) + 1.3), d0 + 20), d0 + 20, 0);
+    place(this.proto.lamp, X(halfWidth(d0 + 60) + 1.3, d0 + 60), d0 + 60, Math.PI);
+
+    if (i > 0 && i % 3 === 1 && plan.kind !== 'finish') this.garland(d0 + 40, 6.5, lit, glow, lights, i);
+    if (i > 0 && i % 5 === 2) {
+      const side = i % 2 ? 1 : -1;
+      const d = d0 + 34;
+      const x = X(side * (halfWidth(d) + 13), d);
+      const y = terrainY(x, d);
+      const idx = Math.floor(i / 5) % SIGNS.length;
+      const s = P.signMesh('bb' + idx, SIGNS[idx], 9, 4.5, SIGN_COLORS[idx % 4]);
+      s.position.set(x, y + 6, -d);
+      s.rotation.y = side > 0 ? -0.45 : 0.45;
+      s.userData.shared = true;
+      group.add(s);
+      lit.push(P.posts(6, 5).applyMatrix4(matrix(x, y - 0.5, -d - 0.15, s.rotation.y)));
+    }
+    if (zone === 1 && plan.kind !== 'finish') this.gondola(d0, lit, glow, lights);
+
+    if (plan.kind === 'start') this.gate(group, lit, glow, lights, 14, 'start', ['СТАРТ', 'ТАЛГАР АСУЫ · 3200 м']);
+    if (plan.kind === 'finish') this.finish(group, lit, glow, lights, d0, r);
+
+    // obstacles
+    for (const o of plan.obstacles) {
+      const x = X(o.u, o.d);
+      const y = terrainY(x, o.d);
+      const col = { type: o.type, x, d: o.d, y, dead: false, near: false, mesh: null };
+      if (o.type === 'tree') {
+        place(this.proto.tree, x, o.d, r.range(0, 6), r.range(0.9, 1.15));
+        Object.assign(col, { rx: 0.75, rd: 0.75, h: 99 });
+      } else if (o.type === 'rock') {
+        place(this.proto.rock, x, o.d, r.range(0, 6), 1);
+        Object.assign(col, { rx: 1.15, rd: 1.0, h: 1.2 });
+      } else if (o.type === 'fence') {
+        place(this.proto.fence[o.w] || this.proto.fence[6], x, o.d);
+        Object.assign(col, { rx: o.w / 2, rd: 0.4, h: 1.05 });
+      } else {
+        const m = new THREE.Mesh(this.proto.snowman.lit, this.matLit);
+        m.userData.shared = true;
+        m.position.set(x, y - 0.1, -o.d);
+        m.rotation.y = r.range(-0.4, 0.4);
+        group.add(m);
+        Object.assign(col, { rx: 0.8, rd: 0.75, h: 2.5, mesh: m });
+      }
+      chunk.colliders.push(col);
+    }
+
+    // kickers
+    for (const k of plan.ramps) {
+      const ramp = { x: X(k.u, k.d + k.len / 2), d: k.d, len: k.len, w: k.w, h: k.h, big: !!k.big, chunk: i, used: false };
+      addRamp(ramp);
+      group.add(new THREE.Mesh(this.rampGeo(ramp), this.matRamp));
+    }
+
+    // mandarins
+    if (plan.mandarins.length) {
+      const im = new THREE.InstancedMesh(this.proto.mandarin, this.matLit, plan.mandarins.length);
+      im.userData.shared = true;
+      im.frustumCulled = false;
+      plan.mandarins.forEach((mn, k) => {
+        const x = X(mn.u, mn.d);
+        const y = terrainY(x, mn.d) + 0.85 + mn.h;
+        im.setMatrixAt(k, matrix(x, y, -mn.d, k * 0.7));
+        chunk.mandarins.push({ x, y, d: mn.d, taken: false, k });
+      });
+      chunk.mandMesh = im;
+      group.add(im);
+    }
+    for (const pu of plan.powerups) {
+      const x = X(pu.u, pu.d);
+      const y = terrainY(x, pu.d) + 1.1 + pu.h;
+      const mesh = new THREE.Mesh(this.proto.power[pu.type], this.matLit);
+      mesh.userData.shared = true;
+      mesh.scale.setScalar(1.9);
+      mesh.position.set(x, y, -pu.d);
+      mesh.add(this.fx.glowSprite(pu.type === 'chai' ? 0x2fc7b0 : pu.type === 'magnet' ? 0xff5a4a : 0xffc531, 2.6));
+      group.add(mesh);
+      chunk.powerups.push({ x, y, d: pu.d, type: pu.type, mesh, taken: false });
+    }
+
+    if (lit.length) group.add(new THREE.Mesh(merge(lit), this.matLit));
+    if (glow.length) group.add(new THREE.Mesh(merge(glow), this.matGlow));
+    if (lights.length) group.add(this.fx.glowPoints(lights));
+    this.scene.add(group);
+    this.chunks.set(i, chunk);
+  }
+
+  terrain(d0) {
+    const nx = U.length;
+    const pos = new Float32Array(nx * (ROWS + 1) * 3);
+    const nor = new Float32Array(pos.length);
+    const col = new Float32Array(pos.length);
+    const uv = new Float32Array((pos.length / 3) * 2);
+    const snow = new THREE.Color(this.pal.snow);
+    const shade = new THREE.Color(this.pal.snowShade);
+    const c = new THREE.Color();
+    let p = 0;
+    for (let iz = 0; iz <= ROWS; iz++) {
+      const d = d0 + (iz * CHUNK) / ROWS;
+      const cx = centerX(d);
+      const hw = halfWidth(d);
+      for (let ix = 0; ix < nx; ix++) {
+        const x = cx + U[ix];
+        const y = terrainY(x, d);
+        pos[p] = x;
+        pos[p + 1] = y;
+        pos[p + 2] = -d;
+        const fx = (terrainY(x + 0.5, d) - terrainY(x - 0.5, d));
+        const fd = (terrainY(x, d + 0.5) - terrainY(x, d - 0.5));
+        const inv = 1 / Math.hypot(fx, 1, fd);
+        nor[p] = -fx * inv;
+        nor[p + 1] = inv;
+        nor[p + 2] = fd * inv;
+        const a = Math.max(0, Math.abs(U[ix]) - hw);
+        const grain = 0.5 + 0.5 * Math.sin(x * 1.7 + d * 0.9) * Math.sin(d * 0.37 + ix);
+        c.copy(snow).lerp(shade, Math.min(0.62, 0.05 + grain * 0.07 + a * 0.028));
+        col[p] = c.r;
+        col[p + 1] = c.g;
+        col[p + 2] = c.b;
+        uv[(p / 3) * 2] = x / 9;
+        uv[(p / 3) * 2 + 1] = d / 9;
+        p += 3;
+      }
+    }
+    const idx = [];
+    for (let iz = 0; iz < ROWS; iz++)
+      for (let ix = 0; ix < nx - 1; ix++) {
+        const a = iz * nx + ix;
+        const b = a + 1;
+        const d = a + nx;
+        const e = d + 1;
+        idx.push(a, b, e, a, e, d);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return new THREE.Mesh(g, this.matSnow);
+  }
+
+  rampGeo(r) {
+    const qb = new QuadBuilder();
+    const n = 6;
+    const xl = r.x - r.w / 2;
+    const xr = r.x + r.w / 2;
+    const stripes = [0xfff3dc, 0xe23b2e, 0xfff3dc, 0xe23b2e, 0xfff3dc, 0xffc531];
+    const at = (x, j, top) => {
+      const d = r.d + (r.len * j) / n;
+      return [x, terrainY(x, d) + (top ? rampH(r, d) + 0.04 : -0.3), -d];
+    };
+    for (let j = 0; j < n; j++) {
+      qb.quad(at(xl, j, 1), at(xr, j, 1), at(xr, j + 1, 1), at(xl, j + 1, 1), stripes[j]);
+      qb.quad(at(xl, j, 0), at(xl, j, 1), at(xl, j + 1, 1), at(xl, j + 1, 0), 0x171a46);
+      qb.quad(at(xr, j, 1), at(xr, j, 0), at(xr, j + 1, 0), at(xr, j + 1, 1), 0x171a46);
+    }
+    qb.quad(at(xl, n, 0), at(xr, n, 0), at(xr, n, 1), at(xl, n, 1), 0x2a2f7a);
+    return qb.build();
+  }
+
+  garland(d, h, lit, glow, lights, salt = 0) {
+    const hw = halfWidth(d) + 1;
+    const xl = centerX(d) - hw;
+    const xr = centerX(d) + hw;
+    const yl = terrainY(xl, d);
+    const yr = terrainY(xr, d);
+    lit.push(put(cyl(0.1, 0.14, h + 0.6, 5, 0x171a46, 0x4a4f7a), xl, yl + h / 2, -d), put(cyl(0.1, 0.14, h + 0.6, 5, 0x171a46, 0x4a4f7a), xr, yr + h / 2, -d));
+    const n = 17;
+    for (let k = 0; k <= n; k++) {
+      const t = k / n;
+      const x = xl + (xr - xl) * t;
+      const y = yl + (yr - yl) * t + h - 1.9 * Math.sin(Math.PI * t);
+      const ci = (k + salt) % 5;
+      glow.push(put(octa(0.2, P.BULBS[ci]), x, y, -d));
+      const c = new THREE.Color(P.BULBS[ci]);
+      lights.push([x, y, -d, 2.4, c.r + 0.25, c.g + 0.25, c.b + 0.25]);
+    }
+  }
+
+  gondola(d0, lit, glow, lights) {
+    const top = (d) => {
+      const x = centerX(d) + halfWidth(d) + 22;
+      return [x, terrainY(x, d) + 14.3, -d];
+    };
+    const a = top(d0 + 10);
+    const b = top(d0 + 10 + CHUNK);
+    lit.push(this.proto.pylon.lit.clone().applyMatrix4(matrix(a[0], a[1] - 14.8, a[2])));
+    const qb = new QuadBuilder();
+    const up = (p, o) => [p[0] - 1.5, p[1] + o, p[2]];
+    qb.quad(up(a, 0), up(b, 0), up(b, 0.12), up(a, 0.12), 0x2a2f55);
+    qb.quad(up(b, 0), up(a, 0), up(a, 0.12), up(b, 0.12), 0x2a2f55);
+    lit.push(qb.build());
+    const m = matrix((a[0] + b[0]) / 2 - 1.5, (a[1] + b[1]) / 2 - 2.3, (a[2] + b[2]) / 2);
+    const cab = this.proto.cabin;
+    lit.push(cab.lit.clone().applyMatrix4(m));
+    glow.push(cab.glow.clone().applyMatrix4(m));
+    vTmp.set(0, 0.2, 0).applyMatrix4(m);
+    lights.push([vTmp.x, vTmp.y, vTmp.z, 5, 1, 0.8, 0.45]);
+  }
+
+  gate(group, lit, glow, lights, d, key, lines) {
+    const hw = halfWidth(d) - 1;
+    const x = centerX(d);
+    const y = terrainY(x, d);
+    lit.push(P.posts(hw * 2, 9).applyMatrix4(matrix(x, y - 0.5, -d)));
+    const s = P.signMesh(key, lines, hw * 2, 3.2, ['#e23b2e', '#fff3dc', '#171a46']);
+    s.position.set(x, y + 7, -d);
+    s.userData.shared = true;
+    group.add(s);
+    for (let k = 0; k <= 16; k++) {
+      const px = x - hw + (2 * hw * k) / 16;
+      glow.push(put(octa(0.2, P.BULBS[k % 5]), px, y + 5.15, -d + 0.1));
+      const c = new THREE.Color(P.BULBS[k % 5]);
+      lights.push([px, y + 5.15, -d + 0.1, 2.4, c.r + 0.25, c.g + 0.25, c.b + 0.25]);
+    }
+  }
+
+  finish(group, lit, glow, lights, d0, r) {
+    this.gate(group, lit, glow, lights, d0, 'finish', ['ФИНИШ', 'МЕДЕУ · 1691 м']);
+    const X = (u, d) => centerX(d) + u;
+    const place = (proto, u, d, ry, s = 1) => {
+      const x = X(u, d);
+      const m = matrix(x, terrainY(x, d) - 0.3, -d, ry, s);
+      lit.push(proto.lit.clone().applyMatrix4(m));
+      if (proto.glow) glow.push(proto.glow.clone().applyMatrix4(m));
+      for (const l of proto.lights || []) {
+        vTmp.set(l[0], l[1], l[2]).applyMatrix4(m);
+        lights.push([vTmp.x, vTmp.y, vTmp.z, l[3], l[4], l[5], l[6]]);
+      }
+    };
+    place(this.proto.bigTree, 0, d0 + 96, 0);
+    place(this.proto.yurt, -13, d0 + 62, 0.9);
+    place(this.proto.chalet[0], 13, d0 + 58, -0.9);
+    place(this.proto.chalet[1], -15, d0 + 30, 0.8);
+    place(this.proto.yurt, 15, d0 + 28, -0.9);
+    for (let k = 0; k < 16; k++) {
+      const side = k % 2 ? 1 : -1;
+      const d = d0 + 8 + k * 4.2;
+      place({ lit: r.pick(this.proto.npc) }, side * r.range(8, 10.5), d, side > 0 ? -1.2 : 1.2);
+    }
+    this.garland(d0 + 40, 7, lit, glow, lights, 2);
+    this.garland(d0 + 74, 7, lit, glow, lights, 4);
+  }
+}

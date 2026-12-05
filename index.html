@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#171a46">
+  <title>AYAZ RUSH</title>
+  <link rel="stylesheet" href="src/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-mand" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="8.5" fill="#ff8a1a"/><path d="M12 5.5c1-3 4-3.5 6-2.5-1 2.5-3.5 3.500-6 2.5z" fill="#2f8f5a"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><path d="M3 9h18v12H3z" fill="#e23b2e"/><path d="M2 6h20v4H2z" fill="#fff3dc"/><path d="M10.500 6h3v15h-3z" fill="#ffc531"/><path d="M12 6C9 1 5 3 7 6zm0 0c3-5 7-3 5 0z" fill="#ffc531"/></symbol>
+  </svg>
+
+  <canvas id="c"></canvas>
+  <div id="lines"></div>
+  <div id="stick"><i></i></div>
+
+  <div id="hud" hidden>
+    <div class="tl">
+      <div id="h-score">0</div>
+      <div class="chip"><svg><use href="#i-mand"/></svg><span id="h-mand">0</span></div>
+    </div>
+    <div class="tr">
+      <div id="h-clock">23:57:00</div>
+      <div class="chip" id="h-giftbox"><svg><use href="#i-gift"/></svg><span id="h-gifts">0</span><em id="h-quota"></em></div>
+    </div>
+    <button id="b-pause" aria-label="pause"><i></i><i></i></button>
+    <div class="swag"><b id="h-swag-l"></b><div class="bar"><i id="h-swag"></i></div></div>
+    <div id="h-items"></div>
+    <div id="h-combo"><span id="h-mult"></span><span id="h-pot"></span><div class="bar"><i id="h-ctime"></i></div></div>
+    <div id="h-pops"></div>
+    <div id="h-zone"><small></small><b></b></div>
+    <div id="h-hint"></div>
+    <div id="h-cue-l" class="cue"></div>
+    <div id="h-cue-r" class="cue"></div>
+  </div>
+  <div id="count"></div>
+
+  <section id="title" class="screen">
+    <div class="logo">
+      <h1>AYAZ<br>RUSH</h1>
+      <p id="t-sub"></p>
+    </div>
+    <div class="wallet chip"><svg><use href="#i-mand"/></svg><span id="t-mand">0</span></div>
+    <div class="dock">
+      <nav id="menu"></nav>
+      <p id="t-desc"></p>
+      <ol id="t-records" hidden></ol>
+    </div>
+  </section>
+
+  <section id="pause" class="screen" hidden>
+    <div class="dock">
+      <h2 id="p-title"></h2>
+      <nav id="pmenu"></nav>
+    </div>
+  </section>
+
+  <section id="result" class="screen" hidden>
+    <div class="sheet">
+      <div id="r-rank"></div>
+      <h2 id="r-title"></h2>
+      <p id="r-desc"></p>
+      <dl id="r-rows"></dl>
+      <div class="total"><span id="r-total-l"></span><b id="r-total">0</b></div>
+      <p id="r-new"></p>
+      <nav id="rmenu"></nav>
+    </div>
+  </section>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

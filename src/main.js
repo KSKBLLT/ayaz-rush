@@ -1,0 +1,81 @@
+import * as THREE from 'three';
+import { FX, Trail } from './fx.js';
+import { Sky } from './sky.js';
+import { World } from './world.js';
+import { Rider } from './rider.js';
+import { AudioEngine } from './audio.js';
+import { Music } from './music.js';
+import { Hud } from './hud.js';
+import { Input } from './input.js';
+import { Save } from './save.js';
+import { Game } from './game.js';
+import { setupMenus } from './menus.js';
+import { setLang } from './i18n.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1700);
+
+const save = new Save();
+setLang(save.data.lang);
+const fx = new FX(scene);
+const sky = new Sky(scene, fx);
+const world = new World(scene, fx);
+const rider = new Rider(world.matLit, world.matGlow);
+scene.add(rider.root, rider.shadow);
+const trail = new Trail(scene);
+const audio = new AudioEngine();
+const music = new Music(audio);
+const hud = new Hud();
+const input = new Input(canvas, document.getElementById('stick'));
+const game = new Game({ scene, camera, world, sky, fx, rider, trail, audio, music, hud, input, save });
+const menus = setupMenus(game);
+
+// The picture is drawn at 720 lines at most and stretched to the window:
+// that is the PS2 softness, and it keeps laptops without a GPU above 30 fps.
+function resize() {
+  const w = innerWidth;
+  const h = innerHeight;
+  const lines = Math.min(720, h * Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(lines / h);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  game.viewH = lines;
+}
+addEventListener('resize', resize);
+resize();
+
+// browsers allow sound only after a gesture
+const unlock = () => {
+  audio.init();
+  if (!music.timer) {
+    music.start(save.data.track);
+    music.setMode(game.state === 'title' || game.state === 'result', false);
+  }
+};
+addEventListener('pointerdown', unlock);
+addEventListener('keydown', unlock);
+addEventListener('keydown', (e) => e.code === 'KeyM' && game.state !== 'title' && menus.nextTrack());
+document.addEventListener('visibilitychange', () => document.hidden && game.state === 'play' && game.togglePause());
+
+const q = new URLSearchParams(location.search);
+game.auto = q.has('auto');
+const fast = Number(q.get('fast')) || 1;
+
+rider.setBoard(game.board());
+game.enterTitle(save.data.mode);
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  for (let i = 0; i < fast; i++) game.update(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+window.__game = game; // handle for tests and the console
+game.renderer = renderer;
