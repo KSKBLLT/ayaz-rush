@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FX, Trail } from './fx.js';
 import { Sky } from './sky.js';
+import { Pipeline } from './post.js';
 import { World } from './world.js';
 import { Rider } from './rider.js';
 import { AudioEngine } from './audio.js';
@@ -14,13 +15,16 @@ import { setLang } from './i18n.js';
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap; // hard edges, one tap
+const pipeline = new Pipeline(renderer);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1700);
 
 const save = new Save();
 setLang(save.data.lang);
 const fx = new FX(scene);
-const sky = new Sky(scene, fx);
+const sky = new Sky(scene);
 const world = new World(scene, fx);
 const rider = new Rider(world.matLit, world.matGlow);
 scene.add(rider.root, rider.shadow);
@@ -32,17 +36,23 @@ const input = new Input(canvas, document.getElementById('stick'));
 const game = new Game({ scene, camera, world, sky, fx, rider, trail, audio, music, hud, input, save });
 const menus = setupMenus(game);
 
-// The picture is drawn at 720 lines at most and stretched to the window:
-// that is the PS2 softness, and it keeps laptops without a GPU above 30 fps.
+// The picture is drawn about LINES pixels across the short side and stretched
+// to the window by a whole number of screen pixels, so every game pixel is a
+// clean square. It also keeps laptops without a GPU far above 30 fps.
+const LINES = Number(new URLSearchParams(location.search).get('lines')) || 300;
 function resize() {
   const w = innerWidth;
   const h = innerHeight;
-  const lines = Math.min(720, h * Math.min(devicePixelRatio, 2));
-  renderer.setPixelRatio(lines / h);
-  renderer.setSize(w, h, false);
+  const dpr = Math.min(devicePixelRatio || 1, 3);
+  const px = Math.max(1, Math.round((Math.min(w, h) * dpr) / LINES));
+  const iw = Math.ceil((w * dpr) / px);
+  const ih = Math.ceil((h * dpr) / px);
+  renderer.setPixelRatio(1);
+  renderer.setSize(iw, ih, false);
+  pipeline.setSize(iw, ih);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  game.viewH = lines;
+  game.viewH = ih;
 }
 addEventListener('resize', resize);
 resize();
@@ -74,7 +84,7 @@ function frame(now) {
   const dt = last ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 0.016;
   last = now;
   for (let i = 0; i < fast; i++) game.update(dt);
-  renderer.render(scene, camera);
+  pipeline.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -15,13 +15,17 @@ void main() {
   vC.a *= 1.0 - smoothstep(uFade.x, uFade.y, -mv.z);
 }`;
 const FRAG = `
-uniform float uSoft;
+uniform float uShape;
 varying vec4 vC;
+float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = uSoft > 0.5 ? pow(max(0.0, 1.0 - d), 1.7) : step(d, 0.9);
-  if (a * vC.a < 0.01) discard;
-  gl_FragColor = vec4(vC.rgb, vC.a * a);
+  // Hard shapes only: a disc for snow and smoke, a diamond for lights.
+  vec2 q = abs(gl_PointCoord - 0.5) * 2.0;
+  if ((uShape > 0.5 ? q.x + q.y : length(q)) > 1.0) discard;
+  // Fading is a screen-door dither, the way old consoles did transparency.
+  if (uShape < 0.5 && vC.a < bayer4(gl_FragCoord.xy) + 0.04) discard;
+  gl_FragColor = vec4(vC.rgb, uShape > 0.5 ? vC.a : 1.0);
 }`;
 
 class Pool {
@@ -81,24 +85,29 @@ export class FX {
   constructor(scene) {
     this.scene = scene;
     this.shared = { uScale: { value: 600 }, uFade: { value: new THREE.Vector2(380, 470) } };
-    const mat = (additive, soft) =>
+    const mat = (additive) =>
       new THREE.ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
-        uniforms: { ...this.shared, uSoft: { value: soft ? 1 : 0 } },
+        uniforms: { ...this.shared, uShape: { value: additive ? 1 : 0 } },
         transparent: true,
         depthWrite: false,
-        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        // colour only: alpha in the frame is the outline mask and stays as it was
+        blending: THREE.CustomBlending,
+        blendSrc: additive ? THREE.SrcAlphaFactor : THREE.OneFactor,
+        blendDst: additive ? THREE.OneFactor : THREE.ZeroFactor,
+        blendSrcAlpha: THREE.ZeroFactor,
+        blendDstAlpha: THREE.OneFactor,
       });
-    this.matGlow = mat(true, true);
-    this.soft = new Pool(1200, mat(false, true));
+    this.matGlow = mat(true);
+    this.soft = new Pool(1200, mat(false));
     this.add = new Pool(900, this.matGlow);
-    this.hard = new Pool(400, mat(false, false));
+    this.hard = new Pool(400, mat(false));
     scene.add(this.soft.points, this.add.points, this.hard.points);
 
     // falling snow lives in a box that wraps around the camera
     this.flakeN = 520;
-    this.flake = new Pool(this.flakeN, mat(false, true));
+    this.flake = new Pool(this.flakeN, mat(false));
     for (let i = 0; i < this.flakeN; i++) {
       this.flake.pos.set([Math.random() * 70, Math.random() * 34, Math.random() * 90], i * 3);
       this.flake.col.set([1, 1, 1, 0.85], i * 4);
@@ -108,24 +117,6 @@ export class FX {
     this.flakeBase = this.flake.pos.slice();
     scene.add(this.flake.points);
     this.t = 0;
-
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
-    const x = c.getContext('2d');
-    const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(255,255,255,1)');
-    gr.addColorStop(0.35, 'rgba(255,255,255,0.45)');
-    gr.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = gr;
-    x.fillRect(0, 0, 64, 64);
-    this.glowTex = new THREE.CanvasTexture(c);
-  }
-
-  glowSprite(color, size) {
-    const m = new THREE.SpriteMaterial({ map: this.glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-    const s = new THREE.Sprite(m);
-    s.scale.setScalar(size);
-    return s;
   }
 
   // static halos for lamps, windows and garlands: [x, y, z, size, r, g, b]
@@ -136,8 +127,8 @@ export class FX {
     const size = new Float32Array(n);
     lights.forEach((l, i) => {
       pos.set([l[0], l[1], l[2]], i * 3);
-      col.set([l[4], l[5], l[6], 0.85], i * 4);
-      size[i] = l[3];
+      col.set([l[4], l[5], l[6], 0.7], i * 4);
+      size[i] = l[3] * 0.22;
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));

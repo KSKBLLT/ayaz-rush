@@ -23,7 +23,7 @@ body {
 }
 [hidden] { display: none !important; }
 #fatal { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; padding: 1em 1.4em; background: var(--red); font-style: normal; text-transform: none; font-size: 1.2em; }
-#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; image-rendering: pixelated; }
 
 /* speed streaks at the edge of the frame */
 #lines {
@@ -44,7 +44,7 @@ body {
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: .14em .14em 0 var(--navy); }
 #hud .tl { position: absolute; left: calc(1.4 * var(--u) + env(safe-area-inset-left)); top: calc(1.1 * var(--u) + env(safe-area-inset-top)); }
-#hud .tr { position: absolute; right: calc(5.4 * var(--u) + env(safe-area-inset-right)); top: calc(1.1 * var(--u) + env(safe-area-inset-top)); text-align: right; }
+#hud .tr { position: absolute; right: calc(2.2 * var(--u) + 3.2 * max(var(--u), 14px) + env(safe-area-inset-right)); top: calc(1.1 * var(--u) + env(safe-area-inset-top)); text-align: right; }
 #h-score { font-size: 3.4em; line-height: .95; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
 #h-clock { font-size: 2.5em; line-height: 1; font-variant-numeric: tabular-nums; }
 #h-clock.warn { color: var(--red); text-shadow: .1em .1em 0 var(--cream); animation: beat .5s steps(2) infinite; }
@@ -55,7 +55,7 @@ body {
 
 #b-pause {
   position: absolute; right: calc(1.2 * var(--u) + env(safe-area-inset-right)); top: calc(1.1 * var(--u) + env(safe-area-inset-top));
-  width: 3.2em; height: 3.2em; background: var(--navy); border: 0; display: flex; gap: .5em; align-items: center; justify-content: center;
+  font-size: max(var(--u), 14px); width: 3.2em; height: 3.2em; background: var(--navy); border: 0; display: flex; gap: .5em; align-items: center; justify-content: center;
   transform: skewX(-10deg); pointer-events: auto; cursor: pointer;
 }
 #b-pause i { width: .5em; height: 1.4em; background: var(--cream); }
@@ -77,18 +77,16 @@ body {
 #h-combo .bar { width: 9em; margin: .1em auto 0; height: .4em; }
 #h-combo.bump { animation: bump .18s ease-out; }
 
-#h-pops { position: absolute; left: 50%; top: 27%; width: 0; }
-.pop {
-  position: absolute; left: 0; top: 0; white-space: nowrap; transform: translateX(-50%); font-size: 1.9em;
-  animation: pop 1.25s cubic-bezier(.2,.8,.3,1) forwards;
-}
+/* the feed of tricks runs down the left side, clear of the rider */
+#h-pops { position: absolute; left: calc(1.4 * var(--u) + env(safe-area-inset-left)); top: 22%; display: flex; flex-direction: column; align-items: flex-start; }
+.pop { white-space: nowrap; font-size: 1.8em; line-height: 1.25; animation: pop 1.25s cubic-bezier(.2,.8,.3,1) forwards; }
 .pop.gold { color: var(--gold); }
 .pop.red { color: var(--red); text-shadow: .1em .1em 0 var(--cream); }
-.pop.big { font-size: 2.7em; }
+.pop.big { font-size: 2.4em; }
 .pop.small { font-size: 1.35em; }
 .pop small { font-size: .62em; margin-left: .5em; color: var(--cream); }
 
-#h-zone { position: absolute; left: 0; top: 36%; padding: .5em 3em .6em calc(1.6 * var(--u)); background: var(--red); text-shadow: none; transform: translateX(-110%) skewX(-12deg); transform-origin: left; }
+#h-zone { position: absolute; left: 0; bottom: 21%; padding: .5em 3em .6em calc(1.6 * var(--u)); background: var(--red); text-shadow: none; transform: translateX(-110%) skewX(-12deg); transform-origin: left; }
 #h-zone.on { animation: zone 2.8s cubic-bezier(.2,.9,.2,1) forwards; }
 #h-zone small { display: block; font-size: 1.1em; letter-spacing: .2em; color: var(--navy); }
 #h-zone b { font-size: 3em; line-height: 1; }
@@ -99,12 +97,6 @@ body {
   opacity: 0; transition: opacity .2s;
 }
 #h-hint.on { opacity: 1; }
-
-.cue { position: absolute; top: 44%; width: 5em; height: 7em; background: var(--cream); opacity: 0; }
-#h-cue-l { left: 2%; clip-path: polygon(100% 0, 100% 100%, 0 50%); }
-#h-cue-r { right: 2%; clip-path: polygon(0 0, 0 100%, 100% 50%); }
-.cue.on { opacity: .8; animation: beat .3s steps(2) infinite; }
-.cue.gold { background: var(--gold); opacity: 1; }
 
 #count { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); font-size: 11em; pointer-events: none; text-shadow: .07em .07em 0 var(--red); }
 #count.word { font-size: clamp(40px, 14vmin, 6em); white-space: nowrap; }
@@ -121,7 +113,7 @@ body {
 nav .row {
   display: flex; justify-content: space-between; align-items: center; gap: 1em;
   padding: .32em .9em; font-size: 1.5em; cursor: pointer; transform: skewX(-10deg); margin-bottom: .14em;
-  background: rgba(23,26,70,.82);
+  background: var(--navy);
 }
 nav .row.on { background: var(--red); }
 nav .row.main { font-size: 2.3em; }
@@ -131,15 +123,17 @@ nav .v b svg { width: .85em; height: .85em; vertical-align: -.08em; }
 nav .v i { width: 0; height: 0; border: .42em solid transparent; opacity: .9; padding: 0; }
 nav .v i[data-a="l"] { border-right-color: var(--cream); border-left-width: 0; }
 nav .v i[data-a="r"] { border-left-color: var(--cream); border-right-width: 0; }
-#t-desc { margin-top: .7em; font-size: 1.05em; text-transform: none; letter-spacing: .01em; min-height: 2.6em; text-shadow: .1em .1em 0 var(--navy); max-width: 24em; }
-#t-records { list-style: none; margin-top: .4em; background: rgba(23,26,70,.82); padding: .6em 1em; transform: skewX(-10deg); font-size: 1.2em; }
+#t-desc { margin-top: .3em; padding: .5em 1.2em; font-size: 1.1em; line-height: 1.3; text-transform: none; min-height: 3.6em; background: var(--navy); transform: skewX(-10deg); }
+#t-records { list-style: none; margin-top: .4em; background: var(--navy); padding: .6em 1em; transform: skewX(-10deg); font-size: 1.2em; }
 #t-records li { display: flex; justify-content: space-between; gap: 1em; padding: .18em 0; border-bottom: 1px solid rgba(255,243,220,.25); font-variant-numeric: tabular-nums; }
 #t-records li:last-child { border: 0; }
 
-#pause { background: rgba(23,26,70,.55); }
+/* the scene behind a menu is veiled the old-console way: every other pixel navy */
+#pause { background: repeating-conic-gradient(var(--navy) 0 25%, transparent 0 50%) 0 0 / 4px 4px; }
+/* the result sheet sits on a solid slab with a slanted edge; the rider stays in view beside it */
+#result::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: min(100vw, 36em); background: var(--navy); clip-path: polygon(0 0, 100% 0, 84% 100%, 0 100%); }
 #pause h2 { font-size: 4em; text-shadow: .06em .06em 0 var(--red); margin-bottom: .2em; transform: skewX(-6deg); }
 
-#result { background: rgba(23,26,70,.5); }
 .sheet { position: absolute; left: calc(2.4 * var(--u) + env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); width: min(90vw, 27em); }
 #r-rank { font-size: clamp(70px, 24vmin, 210px); line-height: .8; color: var(--gold); text-shadow: .05em .05em 0 var(--red); transform: skewX(-6deg); }
 #r-rank.fail { color: var(--cream); }
@@ -157,11 +151,11 @@ nav .v i[data-a="r"] { border-left-color: var(--cream); border-right-width: 0; }
 @keyframes beat { 50% { opacity: .45; } }
 @keyframes bump { 0% { scale: 1.25; } 100% { scale: 1; } }
 @keyframes pop {
-  0% { opacity: 0; translate: 0 1.2em; scale: .6; }
-  12% { opacity: 1; translate: 0 0; scale: 1.12; }
-  20% { scale: 1; }
-  75% { opacity: 1; }
-  100% { opacity: 0; translate: 0 -2.4em; }
+  0% { opacity: 0; translate: -1.5em 0; }
+  10% { opacity: 1; translate: .2em 0; }
+  16% { translate: 0 0; }
+  78% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: 0 -.8em; }
 }
 @keyframes zone {
   0% { transform: translateX(-110%) skewX(-12deg); }
@@ -171,7 +165,8 @@ nav .v i[data-a="r"] { border-left-color: var(--cream); border-right-width: 0; }
 @keyframes tick { 0% { scale: 1.6; opacity: 0; } 20% { scale: 1; opacity: 1; } 80% { opacity: 1; } 100% { scale: .8; opacity: 0; } }
 
 @media (max-height: 520px) {
-  .logo h1 { font-size: 22vmin; }
+  .logo h1 { font-size: 16vmin; }
+  .logo p { margin-top: .6em; }
   nav .row { font-size: 1.25em; padding: .2em .8em; }
   nav .row.main { font-size: 1.7em; }
   .dock { width: min(60vw, 25em); }

@@ -4,7 +4,8 @@ import { rng } from './util.js';
 import { centerX, halfWidth, terrainY, addRamp, dropRamps, rampH } from './course.js';
 import * as P from './props.js';
 import { QuadBuilder, matrix, merge, put, cyl, octa } from './geo.js';
-import { planChunk, zoneIndex, countHouses } from './spawner.js';
+import { planChunk, zoneIndex } from './spawner.js';
+import { toon, tones, noInk } from './post.js';
 
 const U = [-80, -62, -48, -38, -30, -26, -22, -18, -14, -10, -6, -2, 2, 6, 10, 14, 18, 22, 26, 30, 38, 48, 62, 80];
 const ROWS = 16;
@@ -26,30 +27,26 @@ const SIGN_COLORS = [
 ];
 const vTmp = new THREE.Vector3();
 
-// Groomed snow: corduroy lines down the fall line plus specks and wind
-// ridges across it, so the ground visibly streams past at speed.
+// Groomed snow as a small texture with hard texels: corduroy lines down the
+// fall line and a few specks, so the ground visibly streams past at speed.
 function snowTexture() {
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = 64;
   const x = c.getContext('2d');
   x.fillStyle = '#fff';
-  x.fillRect(0, 0, 256, 256);
+  x.fillRect(0, 0, 64, 64);
   let s = 7;
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  x.fillStyle = 'rgba(120,140,220,0.10)';
-  for (let i = 0; i < 256; i += 8) x.fillRect(i, 0, 3, 256);
-  for (let i = 0; i < 70; i++) {
-    x.fillStyle = `rgba(90,110,200,${0.08 + r() * 0.14})`;
-    x.fillRect(r() * 256, r() * 256, 10 + r() * 40, 2 + r() * 2);
-  }
-  for (let i = 0; i < 260; i++) {
-    x.fillStyle = r() > 0.5 ? 'rgba(80,100,190,0.22)' : 'rgba(255,255,255,0.9)';
-    x.fillRect(r() * 256, r() * 256, 2, 2);
+  x.fillStyle = '#f1f5fc';
+  for (let i = 0; i < 64; i += 8) x.fillRect(i, 0, 2, 64);
+  for (let i = 0; i < 26; i++) {
+    x.fillStyle = r() > 0.6 ? '#cfdcf3' : '#dde7f8';
+    x.fillRect(Math.floor(r() * 64), Math.floor(r() * 64), 1 + Math.floor(r() * 5), 1);
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.magFilter = THREE.NearestFilter;
   return t;
 }
 
@@ -58,11 +55,11 @@ export class World {
     this.scene = scene;
     this.fx = fx;
     this.chunks = new Map();
-    this.matLit = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.matSnow = new THREE.MeshLambertMaterial({ vertexColors: true, map: snowTexture() });
-    this.matRamp = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.matLit = toon({ vertexColors: true });
+    // snow takes the light at a lower angle than props, so the piste is not one big shade
+    this.matSnow = noInk(toon({ vertexColors: true, map: snowTexture(), gradientMap: tones(3, 5) }));
+    this.matRamp = toon({ vertexColors: true, side: THREE.DoubleSide });
     this.matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
-    this.matDecal = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
     this.proto = {
       spruce: [P.spruce(9, 2.3), P.spruce(12, 2.7), P.spruce(7, 2.1)],
       tree: P.spruce(5.4, 1.5),
@@ -75,15 +72,15 @@ export class World {
       pylon: P.pylon(),
       cabin: P.cabin(),
       bigTree: P.bigTree(),
-      mandarin: P.mandarinGeo(),
+      cookie: P.cookieGeo(),
+      flag: P.flag(),
       gift: P.giftGeo(),
-      power: { chai: P.powerGeo('chai'), magnet: P.powerGeo('magnet'), x2: P.powerGeo('x2') },
+      power: { milk: P.powerGeo('milk'), magnet: P.powerGeo('magnet'), x2: P.powerGeo('x2') },
       npc: [],
     };
     for (let k = 0; k < 4; k++) for (let c = 0; c < 3; c++) this.proto.npc.push(P.npc(k, k * 2 + c, c === 2));
     this.modeId = 'delivery';
     this.seed = 1;
-    this.houseTotal = 0;
     this.smokeT = 0;
   }
 
@@ -93,7 +90,6 @@ export class World {
     this.modeId = modeId;
     this.seed = seed;
     this.pal = PALETTES[MODES[modeId].palette];
-    this.houseTotal = countHouses(modeId, seed);
     this.update(d, 0, true);
   }
 
@@ -102,8 +98,7 @@ export class World {
     if (!c) return;
     this.scene.remove(c.group);
     c.group.traverse((o) => {
-      if (o.isSprite) o.material.dispose();
-      else if (o.geometry && !o.userData.shared) o.geometry.dispose();
+      if (o.geometry && !o.userData.shared) o.geometry.dispose();
     });
     dropRamps((r) => r.chunk !== i);
     this.chunks.delete(i);
@@ -125,10 +120,6 @@ export class World {
     for (const c of this.near(d, 30, 260)) {
       for (const p of c.powerups) if (!p.taken) p.mesh.rotation.y = t * 2.4;
       for (const h of c.houses) {
-        if (h.state === 0) {
-          h.beacon.rotation.y = t * 1.6;
-          h.beacon.position.y = h.beaconY + Math.sin(t * 3 + h.d) * 0.3;
-        }
         const hop = h.cheer > 0 ? Math.abs(Math.sin(h.cheer * 9)) * 0.8 : Math.abs(Math.sin(t * 2.2 + h.d)) * 0.12;
         h.npc.position.y = h.npcY + hop;
         if (h.cheer > 0) h.cheer -= dt;
@@ -153,7 +144,7 @@ export class World {
     const lit = [];
     const glow = [];
     const lights = [];
-    const chunk = { i, group, colliders: [], mandarins: [], mandMesh: null, powerups: [], houses: [] };
+    const chunk = { i, group, colliders: [], cookies: [], cookieMesh: null, powerups: [], houses: [] };
     const X = (u, d) => centerX(d) + u;
 
     const place = (proto, x, d, ry = 0, s = 1, sink = 0) => {
@@ -183,30 +174,8 @@ export class World {
       const npcY = terrainY(nx, h.d - 2.5);
       npc.position.set(nx, npcY, -(h.d - 2.5));
       npc.rotation.y = h.side > 0 ? -1.0 : 1.0;
-      const beacon = new THREE.Mesh(this.proto.gift, this.matLit);
-      beacon.userData.shared = true;
-      beacon.scale.setScalar(2.2);
-      const beaconY = terrainY(x, h.d) + 9.5;
-      beacon.position.set(x, beaconY, -h.d);
-      beacon.add(this.fx.glowSprite(0xffc531, 5));
-      group.add(npc, beacon);
-      // throw lane painted on the snow: cream is in range, gold is perfect
-      const sweet = h.d - 12;
-      const qb = new QuadBuilder();
-      for (let dd = h.d - 30; dd < h.d - 2; dd += 2) {
-        const col = Math.abs(dd + 1 - sweet) <= 4 ? 0xffc531 : 0xfff3dc;
-        const e = (q) => {
-          const xi = X(h.side * (halfWidth(q) - 3.2), q);
-          const xo = X(h.side * (halfWidth(q) - 1.2), q);
-          return [[xi, terrainY(xi, q) + 0.08, -q], [xo, terrainY(xo, q) + 0.08, -q]];
-        };
-        const [a, b] = e(dd);
-        const [c, dq] = e(dd + 1.5);
-        qb.quad(a, b, dq, c, col);
-      }
-      const decal = new THREE.Mesh(qb.build(), this.matDecal);
-      group.add(decal);
-      chunk.houses.push({ x, d: h.d, side: h.side, sweet, from: h.d - 30, to: h.d - 2, state: 0, cheer: 0, npc, npcY, beacon, beaconY, decal, porch, chimney });
+      group.add(npc);
+      chunk.houses.push({ x, d: h.d, side: h.side, got: 0, cheer: 0, npc, npcY, porch, chimney });
     }
 
     // scenery on the banks
@@ -223,8 +192,8 @@ export class World {
       const d = d0 + r.range(0, CHUNK);
       place(this.proto.rock, X(side * (halfWidth(d) + r.range(4, 40)), d), d, r.range(0, 6), r.range(1, 2.6), 0.2);
     }
-    place(this.proto.lamp, X(-(halfWidth(d0 + 20) + 1.3), d0 + 20), d0 + 20, 0);
-    place(this.proto.lamp, X(halfWidth(d0 + 60) + 1.3, d0 + 60), d0 + 60, Math.PI);
+    place(this.proto.lamp, X(-(halfWidth(d0 + 20) + 4.5), d0 + 20), d0 + 20, 0);
+    place(this.proto.lamp, X(halfWidth(d0 + 60) + 4.5, d0 + 60), d0 + 60, Math.PI);
 
     if (i > 0 && i % 3 === 1 && plan.kind !== 'finish') this.garland(d0 + 40, 6.5, lit, glow, lights, i);
     if (i > 0 && i % 5 === 2) {
@@ -252,20 +221,20 @@ export class World {
       const col = { type: o.type, x, d: o.d, y, dead: false, near: false, mesh: null };
       if (o.type === 'tree') {
         place(this.proto.tree, x, o.d, r.range(0, 6), r.range(0.9, 1.15));
-        Object.assign(col, { rx: 0.75, rd: 0.75, h: 99 });
+        Object.assign(col, { rx: 0.6, rd: 0.6, h: 6 });
       } else if (o.type === 'rock') {
         place(this.proto.rock, x, o.d, r.range(0, 6), 1);
-        Object.assign(col, { rx: 1.15, rd: 1.0, h: 1.2 });
+        Object.assign(col, { rx: 1.05, rd: 0.9, h: 1.2 });
       } else if (o.type === 'fence') {
         place(this.proto.fence[o.w] || this.proto.fence[6], x, o.d);
-        Object.assign(col, { rx: o.w / 2, rd: 0.4, h: 1.05 });
+        Object.assign(col, { rx: o.w / 2, rd: 0.35, h: 1.05 });
       } else {
         const m = new THREE.Mesh(this.proto.snowman.lit, this.matLit);
         m.userData.shared = true;
         m.position.set(x, y - 0.1, -o.d);
         m.rotation.y = r.range(-0.4, 0.4);
         group.add(m);
-        Object.assign(col, { rx: 0.8, rd: 0.75, h: 2.5, mesh: m });
+        Object.assign(col, { rx: 0.7, rd: 0.65, h: 2.5, mesh: m });
       }
       chunk.colliders.push(col);
     }
@@ -275,35 +244,40 @@ export class World {
       const ramp = { x: X(k.u, k.d + k.len / 2), d: k.d, len: k.len, w: k.w, h: k.h, big: !!k.big, chunk: i, used: false };
       addRamp(ramp);
       group.add(new THREE.Mesh(this.rampGeo(ramp), this.matRamp));
+      // flags at the lip: a kicker has to be seen from far up the piste
+      for (const side of [-1, 1]) place(this.proto.flag, ramp.x + side * (k.w / 2 + 0.5), k.d + k.len, 0, k.big ? 1.5 : 1);
     }
 
-    // mandarins
-    if (plan.mandarins.length) {
-      const im = new THREE.InstancedMesh(this.proto.mandarin, this.matLit, plan.mandarins.length);
+    // pickups are unlit, so they read at a glance in any light
+    if (plan.cookies.length) {
+      const im = new THREE.InstancedMesh(this.proto.cookie, this.matGlow, plan.cookies.length);
       im.userData.shared = true;
       im.frustumCulled = false;
-      plan.mandarins.forEach((mn, k) => {
-        const x = X(mn.u, mn.d);
-        const y = terrainY(x, mn.d) + 0.85 + mn.h;
-        im.setMatrixAt(k, matrix(x, y, -mn.d, k * 0.7));
-        chunk.mandarins.push({ x, y, d: mn.d, taken: false, k });
+      plan.cookies.forEach((ck, k) => {
+        const x = X(ck.u, ck.d);
+        const y = terrainY(x, ck.d) + 0.85 + ck.h;
+        im.setMatrixAt(k, matrix(x, y, -ck.d));
+        chunk.cookies.push({ x, y, d: ck.d, taken: false, k });
       });
-      chunk.mandMesh = im;
+      chunk.cookieMesh = im;
       group.add(im);
     }
     for (const pu of plan.powerups) {
       const x = X(pu.u, pu.d);
       const y = terrainY(x, pu.d) + 1.1 + pu.h;
-      const mesh = new THREE.Mesh(this.proto.power[pu.type], this.matLit);
+      const mesh = new THREE.Mesh(this.proto.power[pu.type], this.matGlow);
       mesh.userData.shared = true;
-      mesh.scale.setScalar(1.9);
+      mesh.scale.setScalar(2.2);
       mesh.position.set(x, y, -pu.d);
-      mesh.add(this.fx.glowSprite(pu.type === 'chai' ? 0x2fc7b0 : pu.type === 'magnet' ? 0xff5a4a : 0xffc531, 2.6));
       group.add(mesh);
       chunk.powerups.push({ x, y, d: pu.d, type: pu.type, mesh, taken: false });
     }
 
     if (lit.length) group.add(new THREE.Mesh(merge(lit), this.matLit));
+    group.traverse((o) => {
+      if (o.isMesh) o.receiveShadow = true;
+      if (o.isMesh && (o.material === this.matLit || o.material === this.matRamp)) o.castShadow = true;
+    });
     if (glow.length) group.add(new THREE.Mesh(merge(glow), this.matGlow));
     if (lights.length) group.add(this.fx.glowPoints(lights));
     this.scene.add(group);
@@ -385,7 +359,7 @@ export class World {
   }
 
   garland(d, h, lit, glow, lights, salt = 0) {
-    const hw = halfWidth(d) + 1;
+    const hw = halfWidth(d) + 5;
     const xl = centerX(d) - hw;
     const xr = centerX(d) + hw;
     const yl = terrainY(xl, d);
@@ -396,7 +370,7 @@ export class World {
       const t = k / n;
       const x = xl + (xr - xl) * t;
       const y = yl + (yr - yl) * t + h - 1.9 * Math.sin(Math.PI * t);
-      const ci = (k + salt) % 5;
+      const ci = (k + salt) % P.BULBS.length;
       glow.push(put(octa(0.2, P.BULBS[ci]), x, y, -d));
       const c = new THREE.Color(P.BULBS[ci]);
       lights.push([x, y, -d, 2.4, c.r + 0.25, c.g + 0.25, c.b + 0.25]);
@@ -435,8 +409,8 @@ export class World {
     group.add(s);
     for (let k = 0; k <= 16; k++) {
       const px = x - hw + (2 * hw * k) / 16;
-      glow.push(put(octa(0.2, P.BULBS[k % 5]), px, y + 5.15, -d + 0.1));
-      const c = new THREE.Color(P.BULBS[k % 5]);
+      glow.push(put(octa(0.2, P.BULBS[k % 3]), px, y + 5.15, -d + 0.1));
+      const c = new THREE.Color(P.BULBS[k % 3]);
       lights.push([px, y + 5.15, -d + 0.1, 2.4, c.r + 0.25, c.g + 0.25, c.b + 0.25]);
     }
   }

@@ -1,8 +1,9 @@
-// Step sequencer for the three radio tracks. A step is a 16th note.
+// Step sequencer for the radio tracks. A step is a 16th note.
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const has = (pattern, step) => pattern[step] && pattern[step] !== '.';
 
 export const TRACKS = [
+  { id: 'snow', name: 'ҚАРЛЫ ТҮС 172', bpm: 172 },
   { id: 'liquid', name: 'LIQUID ШЫМБҰЛАҚ', bpm: 174 },
   { id: 'jungle', name: 'JUNGLE АЯЗ', bpm: 170 },
   { id: 'lofi', name: 'LO-FI МЕДЕУ', bpm: 87 },
@@ -40,7 +41,7 @@ export class Music {
     const dur = 60 / tr.bpm / 4;
     if (this.next < A.now - 0.3) this.next = A.now + 0.05; // tab was asleep
     while (this.next < A.now + 0.14) {
-      const swing = tr.id === 'lofi' && this.step % 2 ? dur * 0.14 : 0;
+      const swing = this.step % 2 ? dur * (tr.id === 'lofi' ? 0.14 : tr.id === 'snow' ? 0.07 : 0) : 0;
       this[tr.id](this.step, this.next + swing, dur);
       this.next += dur;
       this.step++;
@@ -130,7 +131,105 @@ export class Music {
     this.A.jingle(t, v, this.out);
   }
 
+  // One bus for the break. A stepped curve crushes it to a few bits, the way
+  // a nineties sampler did, and a low-pass takes the fizz off the top.
+  get breakBus() {
+    if (this._break) return this._break;
+    const C = this.A.ctx;
+    const ws = C.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) curve[i] = Math.round(Math.tanh(((i / 1023) * 2 - 1) * 2.2) * 20) / 20;
+    ws.curve = curve;
+    const lp = C.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 7600;
+    const g = C.createGain();
+    g.gain.value = 0.5;
+    const room = C.createGain();
+    room.gain.value = 0.1;
+    ws.connect(lp);
+    lp.connect(g);
+    g.connect(this.out);
+    lp.connect(room);
+    room.connect(this.A.rev);
+    return (this._break = ws);
+  }
+  // amen-style hits: a short dry kick, a woody snare, a ride
+  bkick(t, v = 1) {
+    this.A.osc('sine', 150, t, 0.2, 0.9 * v, { f2: 48, glide: 0.09, attack: 0.002, dest: this.breakBus });
+    this.A.noise(t, 0.01, 0.25 * v, { type: 'highpass', f: 2000, dest: this.breakBus });
+  }
+  bsnare(t, v = 1) {
+    this.A.noise(t, 0.13, 0.5 * v, { type: 'bandpass', f: 1900, q: 0.8, dest: this.breakBus });
+    this.A.noise(t, 0.08, 0.28 * v, { type: 'highpass', f: 5200, dest: this.breakBus });
+    this.A.osc('triangle', 196, t, 0.08, 0.5 * v, { f2: 158, dest: this.breakBus });
+  }
+  ride(t, v = 1) {
+    this.A.noise(t, 0.22, 0.1 * v, { type: 'bandpass', f: 6200, q: 2.5, dest: this.breakBus });
+    this.A.osc('square', 5400, t, 0.12, 0.012 * v, { dest: this.breakBus });
+  }
+  // a soft voice that slides in from the note before it
+  lead(t, midi, from, dur, v = 1) {
+    this.A.osc('triangle', mtof(from), t, dur, 0.1 * v, { f2: mtof(midi), glide: 0.07, attack: 0.02, sus: 0.7, dest: this.out, dly: 0.45, rev: 0.5 });
+    this.A.osc('sine', mtof(midi) * 2, t + 0.04, dur * 0.6, 0.018 * v, { attack: 0.03, dest: this.out, rev: 0.5 });
+  }
+
   // ---- tracks ------------------------------------------------------------
+  // Atmospheric jungle: a chopped break under slow wide chords, glass bells
+  // and a soft lead. Sixteen bars; the lead enters in the second eight.
+  snow(step, t, dur) {
+    const cyc = Math.floor(step / 16) % 16;
+    const bar = cyc % 8;
+    const s = step % 16;
+    const quiet = this.menu ? 0.5 : 1;
+    const KICK = ['x.x.......xx....', 'x.x.......x.....', 'x..x..x...x.....', 'x.x.....x.......'];
+    const SNARE = ['....x..o.o..x..o', '....x..o.o....x.', '....x.o..o..x.oo', '....x..ox.x.xorr'];
+    const p = [0, 1, 0, 2, 0, 1, 2, 3][bar];
+    if (has(KICK[p], s)) this.bkick(t, quiet);
+    const sn = SNARE[p][s];
+    if (sn === 'x') this.bsnare(t, quiet);
+    else if (sn === 'o') this.bsnare(t, quiet * 0.34);
+    else if (sn === 'r') {
+      this.bsnare(t, quiet * 0.5);
+      this.bsnare(t + dur / 2, quiet * 0.42);
+    }
+    if (s % 2 === 0) this.ride(t, quiet * (s % 4 === 0 ? 1 : 0.6));
+    else this.hat(t, 0.16);
+    if (s === 6 && bar % 2) this.hat(t, 0.7, true);
+    if (s % 8 === 4) this.jingle(t, 0.07);
+
+    // Gbmaj9, Ab add9, Bbm9, Fm7: two bars each
+    const CH = [[54, 58, 61, 65, 68], [56, 60, 63, 70, 72], [58, 61, 65, 68, 72], [53, 56, 60, 63, 67]];
+    const ROOT = [42, 44, 46, 41];
+    const c = Math.floor(bar / 2);
+    if (s === 0 && bar % 2 === 0) {
+      this.pad(t, CH[c], dur * 32, 1.15);
+      for (const n of CH[c].slice(3)) this.A.osc('sine', mtof(n + 12), t, dur * 30, 0.022, { attack: dur * 10, sus: 0.6, dest: this.out, rev: 0.7 });
+    }
+    if (s === 0) this.sub(t, ROOT[c], dur * 5);
+    if (s === 6) this.sub(t, ROOT[c], dur * 3, 0.8);
+    if (s === 10) this.sub(t, ROOT[c] + (bar % 2 ? 7 : 12), dur * 4, 0.7);
+
+    const ARP = [0, -1, 2, 4, -1, 1, -1, 3, 0, -1, 4, 2, -1, 3, 1, -1];
+    if (ARP[s] >= 0) this.bell(t, CH[c][ARP[s]] + 12, s % 4 === 0 ? 0.8 : 0.5);
+
+    const MEL = [
+      { 0: 77, 6: 75, 10: 73 }, { 0: 68, 8: 70, 12: 73 },
+      { 0: 75, 6: 72, 10: 70 }, { 0: 68, 6: 63, 12: 68, 14: 70 },
+      { 0: 73, 4: 77, 8: 80, 14: 77 }, { 0: 75, 6: 73, 10: 72, 12: 68 },
+      { 0: 75, 6: 72, 10: 68 }, { 0: 67, 4: 68, 8: 72, 12: 75 },
+    ];
+    if (MEL[bar][s] && (cyc >= 8 || this.swag)) {
+      this.lead(t, MEL[bar][s], this.lastLead || MEL[bar][s], dur * 5, 1);
+      this.lastLead = MEL[bar][s];
+    }
+    if (this.swag) {
+      if (ARP[s] >= 0) this.bell(t, CH[c][ARP[s]] + 24, 0.35);
+      if (s === 0 && bar % 2 === 0) this.crash(t);
+      if (s % 2) this.hat(t, 0.3);
+    }
+  }
+
   liquid(step, t, dur) {
     const bar = Math.floor(step / 16) % 8;
     const s = step % 16;

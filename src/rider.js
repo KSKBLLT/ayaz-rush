@@ -17,6 +17,7 @@ const a3 = new THREE.Vector3();
 const b3 = new THREE.Vector3();
 const c3 = new THREE.Vector3();
 const dn = new THREE.Vector3();
+const ax = new THREE.Vector3();
 
 function aim(mesh, p0, p1) {
   dn.subVectors(p1, p0);
@@ -125,7 +126,10 @@ export class Rider {
     this.hatTip.add(new THREE.Mesh(merge([put(cyl(0.05, 0.13, 0.3, 8, RED), 0, 0.14, 0), put(ball(0.085, FUR), 0, 0.33, 0)]), matLit));
     this.head.add(this.hatTip);
 
-    this.shadow = new THREE.Mesh(new THREE.CircleGeometry(0.75, 14), new THREE.MeshBasicMaterial({ color: 0x1a1f55, transparent: true, opacity: 0.35, depthWrite: false }));
+    this.root.traverse((o) => o.isMesh && (o.castShadow = true));
+
+    // a ring on the snow straight below: in a flight it shows where the ground is
+    this.shadow = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.9, 12), new THREE.MeshBasicMaterial({ color: 0x171a46 }));
     this.shadow.rotation.x = -Math.PI / 2;
 
     // animated pose values
@@ -148,7 +152,7 @@ export class Rider {
     ]);
   }
 
-  // s: x,y,z, ground, yaw, slope, lean, crouch, brake, air, spinY, flipX, grab,
+  // s: x,y,z, ground, yaw, slope, lean, crouch, brake, air, axis, angle, tuck, grab,
   //    throwT (0..1 or -1), throwSide, crash (0..1), victory, idle, speedN, hidden
   update(dt, s) {
     const p = this.p;
@@ -163,7 +167,8 @@ export class Rider {
     this.root.rotation.y = p.yaw;
     this.tilt.rotation.x = p.pitch;
     this.tilt.rotation.z = p.roll;
-    this.pivot.rotation.set(s.flipX + s.crash * 9, s.spinY + s.crash * 5, 0, 'YXZ');
+    if (s.crash > 0) this.pivot.rotation.set(s.crash * 9, s.crash * 5, 0, 'YXZ');
+    else this.pivot.quaternion.setFromAxisAngle(ax.set(...s.axis), s.angle);
 
     // pose targets
     let hip = lerp(0.84, 0.56, s.crouch);
@@ -188,6 +193,12 @@ export class Rider {
       lean = 0.3;
       L = [0.72, hip + 0.8, 0.1];
       R = [-0.72, hip + 0.72, 0.1];
+    }
+    if (s.tuck) {
+      hip = 0.5;
+      lean = 0.55;
+      L = [0.4, hip + 0.35, 0.3];
+      R = [-0.4, hip + 0.35, 0.3];
     }
     if (s.grab) {
       hip = 0.46;
@@ -247,12 +258,10 @@ export class Rider {
     const flutter = Math.sin(t * 13) * 0.12 * s.speedN;
     this.hatTip.rotation.set(-0.5 - s.speedN * 0.7 + flutter - (s.air ? 0.2 : 0), 0, flutter * 0.5);
 
-    // blob shadow: the only depth cue while airborne
-    const h = Math.max(0, s.y - s.ground);
-    this.shadow.position.set(s.x, s.ground + 0.07, s.z);
-    this.shadow.scale.setScalar(1 / (1 + h * 0.18));
-    this.shadow.material.opacity = 0.36 / (1 + h * 0.12);
-    this.shadow.visible = !s.hidden || s.crash > 0;
+    const h = s.y - s.ground;
+    this.shadow.position.set(s.x, s.ground + 0.08, s.z);
+    this.shadow.scale.setScalar(1 + Math.min(0.8, h * 0.08));
+    this.shadow.visible = s.air && h > 1.2;
   }
 
   handWorld(out) {

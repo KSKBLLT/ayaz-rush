@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PHYS, TRICK, SCORE, SWAG, ZONES, MODES, BOARDS } from './config.js';
+import { PHYS, TRICK, TRICKS, SCORE, SWAG, ZONES, MODES, BOARDS } from './config.js';
 import { clamp, damp, smooth, fmt } from './util.js';
 import { centerX, groundY, terrainY } from './course.js';
 import { zoneIndex } from './spawner.js';
@@ -10,12 +10,13 @@ import { t } from './i18n.js';
 const RANKS = ['D', 'C', 'B', 'A', 'S'];
 const FIRE = [[1, 0.35, 0.25], [1, 0.8, 0.25], [0.4, 0.9, 0.55], [0.4, 0.7, 1], [1, 0.5, 0.85]];
 const look = new THREE.Vector3();
+const focus = new THREE.Vector3();
 
 export class Game {
   constructor(ctx) {
     Object.assign(this, ctx); // scene camera world sky fx rider trail audio music hud input save
     this.player = new Player(this.callbacks());
-    this.gifts = makeGifts(this.scene, this.world.proto.gift, this.world.matLit);
+    this.gifts = makeGifts(this.scene, this.world.proto.gift, this.world.matGlow);
     this.state = 'title';
     this.modeId = this.save.data.mode;
     this.run = this.blankRun();
@@ -31,9 +32,9 @@ export class Game {
 
   blankRun() {
     return {
-      t: 0, timeLeft: 0, score: 0, mand: 0, gifts: 0, quota: 0, pot: 0, mult: 0, comboT: 0, bump: false,
-      swag: 0, swagT: 0, shield: false, magnet: 0, x2: 0, bestTrick: 0, bestCombo: 0, tricks: 0, perfects: 0, crashes: 0,
-      zone: -1, throwCd: 0, throwAnim: -1, throwSide: 1, grabShown: false, firstTrick: false, endT: 0, fireT: 0, reason: '', lastSec: -1,
+      t: 0, timeLeft: 0, score: 0, cookies: 0, gifts: 0, quota: 0, pot: 0, mult: 0, comboT: 0, bump: false,
+      swag: 0, swagT: 0, shield: false, magnet: 0, x2: 0, bestTrick: 0, bestCombo: 0, tricks: 0, crashes: 0,
+      zone: -1, throwAnim: -1, throwSide: 1, firstTrick: false, endT: 0, fireT: 0, reason: '', lastSec: -1,
     };
   }
 
@@ -75,7 +76,7 @@ export class Game {
     this.gifts.forEach((g) => ((g.on = false), (g.mesh.visible = false)));
     const R = (this.run = this.blankRun());
     R.timeLeft = cfg.time;
-    R.quota = Math.round(this.world.houseTotal * (cfg.quota || 0));
+    R.quota = cfg.quota || 0;
     this.sky.blend(cfg.palette, cfg.palette, 0);
     this.hud.reset(modeId);
     this.hud.show(true);
@@ -128,7 +129,7 @@ export class Game {
       this.updateGifts(dt);
       this.rider.update(dt, this.riderState());
       this.updateCamera(dt);
-      this.sky.update(this.camera);
+      this.sky.update(this.camera, focus.set(p.x, p.y, -p.d - 26));
       this.trail.update();
     }
     R.bump = false;
@@ -144,11 +145,7 @@ export class Game {
     if (play) {
       for (const e of ev) {
         if (e.type === 'jump') p.jump();
-        else if (e.type === 'throw') this.throwGift(e.side);
-        else if (e.type === 'flick') {
-          if (p.grounded) e.dir === 'up' && e.touch && p.jump();
-          else p.tryTrick({ left: 'spinL', right: 'spinR', up: 'back', down: 'front' }[e.dir]);
-        }
+        else if (e.type === 'trick') p.tryTrick(e.n);
       }
       p.grabHeld = this.input.grab;
       if (this.auto) this.autopilot(stick);
@@ -178,16 +175,11 @@ export class Game {
       R.t += dt;
       this.addScore((p.d - d0) * SCORE.perMeter);
       this.pickups();
-      if (p.grabbing && !R.grabShown) {
-        R.grabShown = true;
-        this.hud.pop(t('t_grab'), 'gold');
-        this.audio.sfx('grab');
-      }
+      this.input.setAir(!p.grounded);
       if (R.pot > 0 && p.grounded) {
         R.comboT -= dt;
         if (R.comboT <= 0) this.bank();
       }
-      R.throwCd -= dt;
       R.magnet -= dt;
       R.x2 -= dt;
       if (R.swagT > 0) {
@@ -247,7 +239,7 @@ export class Game {
     const cfg = MODES[this.modeId];
     const h = this.hud;
     h.setScore(R.score);
-    h.setMand(R.mand);
+    h.setCookies(R.cookies);
     h.setGifts(R.gifts, R.quota);
     if (this.modeId === 'delivery') {
       const e = Math.min(cfg.time, Math.max(0, Math.floor(cfg.time - R.timeLeft)));
@@ -260,12 +252,10 @@ export class Game {
     h.swag(R.swagT > 0 ? R.swagT / SWAG.duration : R.swag, R.swagT > 0);
     h.combo(R.pot, R.mult, clamp(R.comboT / TRICK.comboHold, 0, 1), R.bump);
     const items = [];
-    if (R.shield) items.push(t('i_chai'));
+    if (R.shield) items.push(t('i_milk'));
     if (R.magnet > 0) items.push(t('i_magnet') + ' ' + Math.ceil(R.magnet));
     if (R.x2 > 0) items.push(t('i_x2') + ' ' + Math.ceil(R.x2));
     h.items(items);
-    const house = this.state === 'play' ? this.houseInRange() : null;
-    h.cue(house ? house.side : 0, !!house && Math.abs(this.player.d - house.sweet) <= 4);
   }
 
   finishRun(reason) {
@@ -278,7 +268,6 @@ export class Game {
     R.win = !delivery || (reason === 'line' && R.gifts >= R.quota);
     this.slow = false;
     this.hud.hint(null);
-    this.hud.cue(0, false);
     this.setState('finish');
     this.audio.sfx(R.win ? 'win' : reason === 'time' && delivery ? 'toll' : 'fail');
     if (R.win && delivery) this.fx.confetti(this.player.x, this.player.y + 4, -this.player.d - 4, 80);
@@ -292,12 +281,12 @@ export class Game {
     const timeBonus = delivery && !fail ? Math.round(R.timeLeft * SCORE.timeBonus) : 0;
     const total = Math.round(R.score + timeBonus);
     const rank = fail ? '?' : RANKS[cfg.ranks.filter((x) => total >= x).length];
-    this.save.data.mand += R.mand;
+    this.save.data.cookies += R.cookies;
     const record = !fail && this.save.addScore(this.modeId, total, rank);
     if (fail) this.save.write();
     const rows = [];
     if (delivery || R.gifts) rows.push([t('r_gifts'), delivery ? `${R.gifts} / ${R.quota}` : String(R.gifts)]);
-    rows.push([t('r_combo'), fmt(R.bestCombo)], [t('r_tricks'), fmt(R.bestTrick)], [t('r_mand'), '+' + R.mand]);
+    rows.push([t('r_combo'), fmt(R.bestCombo)], [t('r_tricks'), fmt(R.bestTrick)], [t('r_cookies'), '+' + R.cookies]);
     if (delivery && !fail) rows.push([t('r_time'), '+' + fmt(timeBonus)]);
     let title = t(delivery ? 'win' : this.modeId === 'free' ? 'done_free' : 'done_trick');
     let desc = '';
@@ -325,7 +314,7 @@ export class Game {
       yaw: -Math.atan2(p.vx, Math.max(8, p.v)),
       slope: p.grounded ? Math.atan((groundY(p.x, p.d + 0.7) - gy) / 0.7) : clamp(Math.atan2(p.vy, Math.max(8, p.v)) * 0.45, -0.5, 0.5),
       lean: p.lean, crouch: p.crouch, brake: calm ? 0 : p.brake, air: !p.grounded,
-      spinY: p.spinY, flipX: p.flipX, grab: p.grabbing,
+      axis: p.axis, angle: p.angle, tuck: !!p.trick && TRICKS[p.trick.n].kind > 0, grab: p.grabbing,
       throwT: R.throwAnim, throwSide: R.throwSide,
       crash: clamp(p.crashT / PHYS.crashTime, 0, 1),
       victory: ended && R.win, idle: calm || (ended && !R.win),
@@ -340,37 +329,45 @@ export class Game {
     const cam = this.camera;
     const showcase = this.state === 'title' || this.state === 'result' || (this.state === 'finish' && p.v < 5);
     if (showcase) {
-      // slow orbit; on the title the rider sits right of centre, clear of the menu
-      this.orbit += dt * (this.state === 'title' ? 0.16 : 0.3);
-      const a = this.state === 'title' ? 2.3 + Math.sin(this.orbit) * 0.4 : this.orbit;
-      const r = this.state === 'title' ? 5.6 : 7;
+      // Slow orbit. The title is a low shot from down the slope: the rider
+      // stands against the sky, right of the menu (above it on a tall screen).
+      const title = this.state === 'title';
+      const wide = innerWidth > innerHeight;
+      this.orbit += dt * (title ? 0.16 : 0.3);
+      const a = title ? 2.05 + Math.sin(this.orbit) * 0.3 : this.orbit;
+      const r = title ? (wide ? 5.4 : 8) : 7;
       const tx = p.x + Math.sin(a) * r;
       const tz = -p.d + Math.cos(a) * r;
-      const ty = Math.max(p.y + 1.7, terrainY(tx, -tz) + 1.2);
+      const ty = title ? terrainY(tx, -tz) + 0.8 : Math.max(p.y + 1.7, terrainY(tx, -tz) + 1.2);
       const k = this.snap ? Infinity : 3;
       this.snap = false;
       cam.position.x = damp(cam.position.x, tx, k, dt);
       cam.position.y = damp(cam.position.y, ty, k, dt);
       cam.position.z = damp(cam.position.z, tz, k, dt);
       c.fov = damp(c.fov, 50, 3, dt);
-      const side = innerWidth > innerHeight ? 1.5 : 0;
-      look.set(p.x - Math.cos(a) * side, p.y + (innerWidth > innerHeight ? 1.05 : 1.6), -p.d + Math.sin(a) * side);
+      const side = wide ? 1.5 : 0;
+      look.set(p.x - Math.cos(a) * side, p.y + (wide ? 1.25 : title ? 0.3 : 1.6), -p.d + Math.sin(a) * side);
       c.x = cam.position.x;
       c.y = cam.position.y;
       c.lookY = look.y;
     } else {
       const sp = this.speedN || 0;
-      const back = 6.1 - sp * 0.9 + (p.grounded ? 0 : 1.5);
-      const d = p.d - back;
+      // Far enough back and high enough to read the piste well ahead. In a
+      // flight the camera rises less than the rider, so the height is felt
+      // and the landing stays in the frame.
+      const h = p.grounded ? 0 : Math.max(0, p.y - terrainY(p.x, p.d));
+      c.back = damp(c.back || 7.6, 7.6 - sp * 0.8 + Math.min(2.2, h * 0.2), 3, dt);
+      const d = p.d - c.back;
       c.x = damp(c.x, p.x - p.vx * 0.1, 6, dt);
-      c.y = damp(c.y, p.y + 2.7 + (p.grounded ? 0 : 0.5), p.grounded ? 9 : 4, dt);
+      c.y = damp(c.y, p.y + 3.5 - h * 0.2, p.grounded ? 9 : 5, dt);
       c.y = Math.max(c.y, terrainY(c.x, d) + 1.5);
-      c.lookY = damp(c.lookY, (p.y + 1.3) * 0.55 + (terrainY(p.x, p.d + 14) + 2.4) * 0.45, 7, dt);
+      const w = p.grounded ? 0.5 : 0.7;
+      c.lookY = damp(c.lookY, (p.y + 1.3) * w + (terrainY(p.x, p.d + 20) + 2.2) * (1 - w), 7, dt);
       c.fov = damp(c.fov, 60 + sp * 22 + (this.run.swagT > 0 ? 6 : 0), 4, dt);
       this.shake = damp(this.shake, 0, 7, dt);
       const s = this.shake * 0.3;
       cam.position.set(c.x + (Math.random() - 0.5) * s, c.y + (Math.random() - 0.5) * s, -d);
-      look.set(p.x + p.vx * 0.2, c.lookY, -(p.d + 14));
+      look.set(p.x + p.vx * 0.2, c.lookY, -(p.d + 20));
     }
     cam.fov = c.fov;
     cam.updateProjectionMatrix();

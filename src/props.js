@@ -4,7 +4,7 @@ import { box, cyl, cone, ball, ico, octa, torus, prism, put, merge, flat } from 
 // A prop is { lit, glow, lights } in local space with the origin on the ground.
 // lit takes scene light, glow is unlit (windows, bulbs), lights are soft halos.
 const WARM = [1, 0.78, 0.42];
-export const BULBS = [0xff4b3a, 0xffc531, 0x3fd07a, 0x4aa8ff, 0xff7ad1];
+export const BULBS = [0xff4b3a, 0xffc531, 0xfff3dc];
 const bulbRGB = BULBS.map((h) => new THREE.Color(h)).map((c) => [c.r * 1.2 + 0.1, c.g * 1.2 + 0.1, c.b * 1.2 + 0.1]);
 
 export function spruce(h = 9, r = 2.3) {
@@ -20,23 +20,26 @@ export function spruce(h = 9, r = 2.3) {
 }
 
 export function rock(s = 1) {
-  const g = ico(1, 0x5c5a7a, 0xeef3ff);
+  const g = ico(1, 0x23263f, 0x6f789e); // dark against the snow: a rock must be seen early
   put(g, 0, 0.55 * s, 0, 0.3, 0.7, 0.1, 1.25 * s, 0.85 * s, 1.05 * s);
   return { lit: flat(g) };
 }
 
+// White on white would vanish, so the snowman wears loud things: a red
+// bucket, a gold scarf, and a blue shade on its lower half.
 export function snowman() {
   const parts = [
-    put(ball(0.72, 0xc9d6f5, 0xffffff), 0, 0.6, 0),
-    put(ball(0.52, 0xd6e0f8, 0xffffff), 0, 1.5, 0),
-    put(ball(0.37, 0xe2e9fb, 0xffffff), 0, 2.2, 0),
-    put(cone(0.08, 0.4, 5, 0xff7a1a), 0, 2.2, 0.5, Math.PI / 2),
-    put(box(0.07, 0.07, 0.05, 0x1b1b2a), -0.13, 2.32, 0.33),
-    put(box(0.07, 0.07, 0.05, 0x1b1b2a), 0.13, 2.32, 0.33),
-    put(cyl(0.36, 0.4, 0.14, 8, 0xe23b2e), 0, 1.92, 0),
-    put(cyl(0.26, 0.3, 0.3, 8, 0x171a46, 0x2a2f7a), 0, 2.62, 0, 0, 0, 0.12),
-    put(cyl(0.03, 0.03, 0.9, 4, 0x4a2f25), -0.75, 1.6, 0, 0, 0, 1.0),
-    put(cyl(0.03, 0.03, 0.9, 4, 0x4a2f25), 0.75, 1.6, 0, 0, 0, -1.0),
+    put(ball(0.72, 0x8fa6dc, 0xffffff), 0, 0.6, 0),
+    put(ball(0.52, 0xa9bbe6, 0xffffff), 0, 1.5, 0),
+    put(ball(0.37, 0xc3d0ee, 0xffffff), 0, 2.2, 0),
+    put(cone(0.09, 0.45, 5, 0xff7a1a), 0, 2.2, 0.5, Math.PI / 2),
+    put(box(0.08, 0.08, 0.05, 0x1b1b2a), -0.13, 2.32, 0.33),
+    put(box(0.08, 0.08, 0.05, 0x1b1b2a), 0.13, 2.32, 0.33),
+    put(cyl(0.4, 0.46, 0.2, 8, 0xffc531), 0, 1.92, 0),
+    put(box(0.16, 0.5, 0.1, 0xffc531), 0.2, 1.62, 0.42),
+    put(cyl(0.27, 0.34, 0.42, 8, 0xb1302a, 0xe23b2e), 0, 2.68, 0, 0, 0, 0.12),
+    put(cyl(0.04, 0.04, 0.9, 4, 0x4a2f25), -0.75, 1.6, 0, 0, 0, 1.0),
+    put(cyl(0.04, 0.04, 0.9, 4, 0x4a2f25), 0.75, 1.6, 0, 0, 0, -1.0),
   ];
   return { lit: merge(parts) };
 }
@@ -87,8 +90,8 @@ export function chalet(wall = 0x8a5a3c) {
     const t = i / 10;
     const x = -3.6 + 7.2 * t;
     const y = 3.45 + 2.7 * (1 - Math.abs(t * 2 - 1)) - 0.1;
-    glow.push(put(octa(0.13, BULBS[i % 5]), x, y, 3.08));
-    lights.push([x, y, 3.1, 1.5, ...bulbRGB[i % 5]]);
+    glow.push(put(octa(0.13, BULBS[i % 3]), x, y, 3.08));
+    lights.push([x, y, 3.1, 1.5, ...bulbRGB[i % 3]]);
   }
   return { lit: merge(lit), glow: merge(glow), lights, porch: [0, 0.7, 3.3], chimney: [1.7, 6.3, -1.2] };
 }
@@ -115,8 +118,8 @@ export function yurt() {
   for (let i = 0; i < 9; i++) {
     const a = -0.9 + (1.8 * i) / 8;
     const p = [Math.sin(a) * 3.12, 2.05 - 0.12 * Math.cos(a * 3.5), Math.cos(a) * 3.12];
-    glow.push(put(octa(0.12, BULBS[i % 5]), ...p));
-    lights.push([...p, 1.4, ...bulbRGB[i % 5]]);
+    glow.push(put(octa(0.12, BULBS[i % 3]), ...p));
+    lights.push([...p, 1.4, ...bulbRGB[i % 3]]);
   }
   return { lit: merge(lit), glow: merge(glow), lights, porch: [0, 0.6, 3.7], chimney: [0, 3.9, 0] };
 }
@@ -160,17 +163,34 @@ export function giftGeo(body = 0xe23b2e, ribbon = 0xffc531) {
   ]);
 }
 
-export const mandarinGeo = () =>
-  merge([put(ball(0.4, 0xff7a12, 0xffb03a, 8, 6), 0, 0, 0, 0, 0, 0, 1, 0.86, 1), put(box(0.22, 0.03, 0.1, 0x2f8f5a), 0.08, 0.36, 0, 0, 0.5, 0.25)]);
+// A chocolate chip cookie, face to the rider.
+export function cookieGeo() {
+  const parts = [put(cyl(0.42, 0.42, 0.14, 10, 0xc98a45, 0xf0c887), 0, 0, 0, Math.PI / 2)];
+  for (const [x, y] of [[-0.18, 0.14], [0.14, 0.2], [0.02, -0.04], [-0.12, -0.22], [0.22, -0.14]]) {
+    parts.push(put(box(0.1, 0.1, 0.17, 0x4a2a1a), x, y, 0, 0, 0, 0.4));
+  }
+  return merge(parts);
+}
 
 export function powerGeo(type) {
-  if (type === 'chai') {
-    return merge([cyl(0.2, 0.2, 0.62, 8, 0x1f9a8a, 0x2fc7b0), put(cyl(0.15, 0.2, 0.16, 8, 0xfff3dc), 0, 0.39, 0), put(cyl(0.21, 0.21, 0.08, 8, 0xffc531), 0, 0.1, 0), put(torus(0.13, 0.03, 0xfff3dc, Math.PI), 0.2, 0.05, 0, 0, 0, -Math.PI / 2)]);
+  if (type === 'milk') {
+    return merge([
+      put(cyl(0.2, 0.2, 0.46, 8, 0xdfe9ff, 0xffffff), 0, -0.1, 0),
+      put(cyl(0.11, 0.2, 0.16, 8, 0xffffff), 0, 0.21, 0),
+      put(cyl(0.11, 0.11, 0.1, 8, 0xffffff), 0, 0.34, 0),
+      put(cyl(0.125, 0.125, 0.07, 8, 0x2a7fbf), 0, 0.42, 0),
+      put(cyl(0.205, 0.205, 0.18, 8, 0x2a7fbf), 0, -0.1, 0),
+    ]);
   }
   if (type === 'magnet') {
     return merge([put(torus(0.26, 0.1, 0xe23b2e, Math.PI), 0, 0.05, 0), put(box(0.2, 0.26, 0.2, 0xe23b2e), -0.26, -0.08, 0), put(box(0.2, 0.26, 0.2, 0xe23b2e), 0.26, -0.08, 0), put(box(0.2, 0.14, 0.2, 0xf4f8ff), -0.26, -0.28, 0), put(box(0.2, 0.14, 0.2, 0xf4f8ff), 0.26, -0.28, 0)]);
   }
   return merge([put(octa(0.34, 0xffc531, 0xfff3a8), 0, 0, 0, 0, 0, 0, 1, 1.25, 0.5), put(octa(0.34, 0xffc531, 0xfff3a8), 0, 0, 0, 0, 0, Math.PI / 2, 1, 1.25, 0.5)]);
+}
+
+// pennant on a pole, stands at the lip of a kicker
+export function flag() {
+  return { lit: merge([put(cyl(0.07, 0.09, 5, 5, 0x171a46), 0, 2.5, 0), put(box(1.3, 0.8, 0.06, 0xe23b2e), 0.68, 4.5, 0), put(box(1.3, 0.2, 0.07, 0xffc531), 0.68, 4.5, 0)]) };
 }
 
 export function bigTree() {
@@ -182,8 +202,8 @@ export function bigTree() {
     const a = t * Math.PI * 9;
     const r = 4.3 * (1 - t * 0.86) + 0.15;
     const p = [Math.sin(a) * r, 4.2 + t * 12.6, Math.cos(a) * r];
-    glow.push(put(octa(0.2, BULBS[i % 5]), ...p));
-    lights.push([...p, 2.2, ...bulbRGB[i % 5]]);
+    glow.push(put(octa(0.2, BULBS[i % 3]), ...p));
+    lights.push([...p, 2.2, ...bulbRGB[i % 3]]);
   }
   return { lit: base.lit, glow: merge(glow), lights };
 }

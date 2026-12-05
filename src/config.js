@@ -4,56 +4,74 @@ export const VIEW_AHEAD = 440;
 
 export const PHYS = {
   gravity: 24,
-  maxLateral: 15,
+  airGravity: 17, // after a kicker the fall is slower: room for a line of tricks
+  maxLateral: 16,
   carry: 0.7, // how much the piste curve carries the rider without input
-  accelBoost: 0.42, // stick up: +42% of base speed
+  accelBoost: 0.4, // stick up: +40% of base speed
   brakeCut: 0.5, // stick down: -50%
   ollie: 7.5,
-  perfectLaunch: 3.2,
-  launchWindow: 0.28, // seconds before the lip that count as a perfect launch
-  crashTime: 1.15,
+  rampSpeed: 26, // a kicker throws as if the rider came in no faster than this
+  rampPop: 3, // extra lift every kicker gives, m/s
+  perfectLaunch: 4.5, // and this on top for a jump pressed right at the lip
+  launchWindow: 0.3, // seconds before the lip that count as a perfect launch
+  crashTime: 0.95,
   invulnTime: 1.6,
 };
 
+// The stick direction in the air picks the trick: eight directions, eight
+// tricks, counted anticlockwise from "right". kind: 0 spin, 1 flip, 2 off-axis.
+// axis is the rotation axis in rider space; +x tips the head back, +y turns left.
+export const TRICKS = [
+  { id: 'spinR', kind: 0, axis: [0, -1, 0] },
+  { id: 'cork', kind: 2, axis: [1, -1, 0.35] },
+  { id: 'back', kind: 1, axis: [1, 0, 0] },
+  { id: 'rodeo', kind: 2, axis: [1, 1, -0.35] },
+  { id: 'spinL', kind: 0, axis: [0, 1, 0] },
+  { id: 'misty', kind: 2, axis: [-1, 1, 0.35] },
+  { id: 'front', kind: 1, axis: [-1, 0, 0] },
+  { id: 'under', kind: 2, axis: [-1, -1, -0.35] },
+];
+
 export const TRICK = {
-  spinDur: 0.42,
-  flipDur: 0.56,
-  landGrace: 0.78, // share of the rotation that must be done to land clean
-  spin: 250,
-  flip: 400,
+  dur: [0.4, 0.5, 0.56], // seconds for one turn, by kind
+  pts: [250, 350, 450], // by kind
+  grab: 150, // added when the grab is held through the trick
+  repeat: [1, 0.5, 0.25], // share of the points for the 1st, 2nd, 3rd use in one flight
+  variety: [0, 0, 300, 700, 1200, 1800, 2500, 3300, 4200], // landing bonus by different tricks in the flight
+  landGrace: 0.62, // share of the rotation that must be done to land clean
   grabPerSec: 220,
   airPerSec: 90,
   perfectLaunch: 200,
-  comboHold: 2.0, // seconds on the ground before the pot is banked
+  comboHold: 2.2, // seconds on the ground before the pot is banked
   maxMult: 10,
 };
 
 export const SCORE = {
   perMeter: 1,
-  mandarin: 10,
+  cookie: 10,
+  gift: 100,
   nearMiss: 80,
   jumpOver: 120,
-  throw: { perfect: 300, good: 150, ok: 80 },
-  airMail: 2,
   timeBonus: 40, // per second left on the clock
 };
 
 export const SWAG = {
   duration: 7,
   speed: 1.15,
-  gain: { trick: 0.1, perfect: 0.2, good: 0.12, ok: 0.07, near: 0.05, over: 0.07 },
+  gain: { trick: 0.08, gift: 0.04, near: 0.05, over: 0.07 },
 };
 
 export const ZONES = [
-  { id: 'talgar', from: 0, base: 23 },
-  { id: 'shym', from: 1300, base: 26 },
-  { id: 'medeu', from: 2800, base: 29 },
+  { id: 'talgar', from: 0, base: 22 },
+  { id: 'shym', from: 1200, base: 24.5 },
+  { id: 'medeu', from: 2480, base: 27 },
 ];
 
+// quota: gifts to hand out on the delivery run; a trick off a kicker sends one
 export const MODES = {
-  delivery: { len: 4160, time: 180, palette: 'dusk', quota: 0.55, ranks: [15000, 40000, 80000, 150000] },
-  free: { len: Infinity, time: 0, palette: 'day', ranks: [10000, 25000, 50000, 100000] },
-  trick: { len: Infinity, time: 90, palette: 'night', ranks: [10000, 25000, 50000, 90000] },
+  delivery: { len: 3680, time: 180, palette: 'dusk', quota: 25, ranks: [30000, 90000, 200000, 400000] },
+  free: { len: Infinity, time: 0, palette: 'day', ranks: [50000, 150000, 400000, 1000000] },
+  trick: { len: Infinity, time: 90, palette: 'night', ranks: [30000, 90000, 200000, 400000] },
 };
 export const MODE_IDS = ['delivery', 'free', 'trick'];
 
@@ -64,23 +82,24 @@ export const BOARDS = [
   { id: 'barys', price: 800, speed: 1.08, turn: 1.12, air: 1.06, top: 0xdff4ff, stripe: 0x2aa7c9, base: 0x171a46 },
 ];
 
+// Sky bands, fog and the two lights. Warm sun against blue shade, no purple.
 export const PALETTES = {
   dusk: {
-    top: 0x2a2f7a, mid: 0xb86a9a, horizon: 0xffb27a, fog: 0xe9a58c,
-    sun: 0xffa868, sunI: 2.3, sunDir: [-0.62, 0.3, -0.45],
-    hemiSky: 0xaab4ff, hemiGround: 0xc8a8d8, hemiI: 1.35,
-    snow: 0xffffff, snowShade: 0xa7b4f0, peak: 0xffc2b0, peakBase: 0x5a5fa8, stars: 0.25,
+    top: 0x1f4f9c, mid: 0x86bfdc, horizon: 0xffc98c, fog: 0xecd6cc, disc: 0xfff2c4,
+    sun: 0xffe2b8, sunI: 2.1, sunDir: [-0.6, 0.42, -0.5],
+    hemiSky: 0x8cbdee, hemiGround: 0x7fa0d0, hemiI: 1.6,
+    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 0,
   },
   night: {
-    top: 0x0b0f3a, mid: 0x2b2a78, horizon: 0x7a5aa8, fog: 0x4a4488,
-    sun: 0x9db8ff, sunI: 1.5, sunDir: [0.4, 0.6, -0.5],
-    hemiSky: 0x6f7dff, hemiGround: 0x6a5a9a, hemiI: 1.5,
-    snow: 0xdfe6ff, snowShade: 0x6f78c8, peak: 0xaab4ff, peakBase: 0x2a2c66, stars: 1,
+    top: 0x050d2a, mid: 0x103064, horizon: 0x2c6592, fog: 0x1d4170, disc: 0xf2f6ff,
+    sun: 0xbfd8ff, sunI: 1.2, sunDir: [0.45, 0.6, -0.4],
+    hemiSky: 0x4f7fd8, hemiGround: 0x2a4a80, hemiI: 1.35,
+    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 1,
   },
   day: {
-    top: 0x4f9fe8, mid: 0xa9d8f6, horizon: 0xffe6cf, fog: 0xdcecf8,
-    sun: 0xfff1d6, sunI: 2.9, sunDir: [0.5, 0.7, -0.35],
-    hemiSky: 0xbfe0ff, hemiGround: 0xfff0e0, hemiI: 1.6,
-    snow: 0xffffff, snowShade: 0xb9d4f2, peak: 0xffffff, peakBase: 0x7f9fcc, stars: 0,
+    top: 0x2f7fe0, mid: 0x8fcaf5, horizon: 0xe3f2ff, fog: 0xd9ebf9, disc: 0xffffff,
+    sun: 0xfff4dc, sunI: 2.2, sunDir: [0.5, 0.75, -0.3],
+    hemiSky: 0x8fbfff, hemiGround: 0xc8dcf5, hemiI: 1.6,
+    snow: 0xffffff, snowShade: 0xbfd6f2, stars: 0,
   },
 };

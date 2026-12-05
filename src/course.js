@@ -31,6 +31,8 @@ export function rampAt(x, d) {
   }
   return null;
 }
+// the first kicker that starts within `reach` metres ahead of d
+export const nextRamp = (d, reach) => ramps.find((r) => r.d > d && r.d - d < reach) || null;
 export const rampH = (r, d) => r.h * Math.pow((d - r.d) / r.len, 1.6);
 export function groundY(x, d) {
   const r = rampAt(x, d);

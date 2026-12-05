@@ -1,8 +1,12 @@
-import { PHYS, TRICK } from './config.js';
+import { PHYS, TRICK, TRICKS } from './config.js';
 import { clamp, damp, TAU } from './util.js';
-import { centerX, centerSlope, halfWidth, groundY, rampAt } from './course.js';
+import { centerX, centerSlope, halfWidth, groundY, terrainY, rampAt } from './course.js';
 
 const ease = (p) => p * p * (3 - 2 * p);
+const AXES = TRICKS.map(({ axis: [x, y, z] }) => {
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+});
 
 // Rider physics. Speed is given by the slope; the stick only bends it.
 // The game passes callbacks in `on` and reads the state for visuals.
@@ -21,17 +25,17 @@ export class Player {
     this.vy = 0;
     this.grounded = true;
     this.airT = 0;
-    this.trick = null;
-    this.queued = null;
-    this.airTricks = [];
-    this.spinY = 0;
-    this.flipX = 0;
+    this.trick = null; // { n, t, dur, grab }
+    this.queued = -1;
+    this.airTricks = []; // ids done in this flight, in order
+    this.axis = AXES[0];
+    this.angle = 0;
     this.grabHeld = false;
     this.grabbing = false;
     this.grabT = 0;
     this.armT = -1; // seconds since a launch was armed
     this.launchQ = 0; // 0 none, 1 good, 2 perfect
-    this.ramp = null;
+    this.ramp = null; // the kicker this flight started from
     this.crashT = 0;
     this.invuln = 0;
     this.lean = 0;
@@ -41,13 +45,13 @@ export class Player {
     this.crouch = 0;
   }
 
-  // jump button or upward flick on the ground
+  // On a kicker the press is held for the lip; on flat snow it is a hop.
   jump() {
     if (!this.grounded || this.crashT > 0) return false;
     const reach = this.v * PHYS.launchWindow;
     const r = rampAt(this.x, this.d) || rampAt(this.x, this.d + reach * 0.5) || rampAt(this.x, this.d + reach);
     if (r) {
-      this.armT = 0; // hold the pop for the lip
+      this.armT = 0;
       return true;
     }
     this.vy += PHYS.ollie;
@@ -56,16 +60,18 @@ export class Player {
     return true;
   }
 
-  tryTrick(type) {
+  // n is an index into TRICKS
+  tryTrick(n) {
     if (this.grounded || this.crashT > 0) return;
-    if (this.trick) this.queued = type;
-    else this.start(type);
+    if (this.trick) this.queued = n;
+    else this.start(n);
   }
 
-  start(type) {
-    const flip = type === 'back' || type === 'front';
-    this.trick = { type, t: 0, dur: flip ? TRICK.flipDur : TRICK.spinDur, flip, dir: type === 'spinL' || type === 'back' ? 1 : -1, y0: this.spinY, x0: this.flipX };
-    this.on.trickStart(type);
+  start(n) {
+    this.trick = { n, t: 0, dur: TRICK.dur[TRICKS[n].kind], grab: this.grabHeld };
+    this.axis = AXES[n];
+    this.angle = 0;
+    this.on.trickStart(n);
   }
 
   leave(ramp) {
@@ -81,14 +87,14 @@ export class Player {
     this.invuln = PHYS.crashTime + PHYS.invulnTime;
     this.v = Math.min(this.v, 8);
     this.vx *= 0.3;
-    this.trick = this.queued = null;
+    this.trick = null;
+    this.queued = -1;
     this.grabbing = false;
-    this.spinY = this.flipX = 0;
+    this.angle = 0;
     this.armT = -1;
   }
 
   update(dt, stick, env) {
-    const g = PHYS.gravity;
     const base = env.base;
     if (this.invuln > 0) this.invuln -= dt;
     let sx = stick.x;
@@ -97,7 +103,8 @@ export class Player {
       this.crashT -= dt;
       sx = sy = 0;
     }
-    if (env.stop) sx = 0;
+    // in the air the stick belongs to the tricks
+    if (env.stop || !this.grounded) sx = 0;
 
     // speed along the slope
     if (this.grounded) {
@@ -123,8 +130,8 @@ export class Player {
 
     // steering
     const carry = centerSlope(this.d) * this.v * PHYS.carry;
-    const maxLat = PHYS.maxLateral * env.turn * (this.grounded ? 1 : 0.4) * clamp(this.v / 14, 0.25, 1);
-    this.vx = damp(this.vx, sx * maxLat + carry, this.grounded ? 7 : 2, dt);
+    const maxLat = PHYS.maxLateral * env.turn * clamp(this.v / 14, 0.25, 1);
+    this.vx = damp(this.vx, sx * maxLat + carry, this.grounded ? 9 : 2, dt);
     this.lean = clamp((this.vx - carry) / PHYS.maxLateral, -1, 1);
     this.x += this.vx * dt;
     this.d += this.v * dt;
@@ -132,7 +139,7 @@ export class Player {
     const u = this.x - centerX(this.d);
     const hw = halfWidth(this.d);
     this.offPiste = Math.abs(u) > hw + 0.5;
-    const lim = hw + 5.5;
+    const lim = hw + 3.5; // houses and lamp posts stand just beyond this
     if (Math.abs(u) > lim) {
       this.x = centerX(this.d) + Math.sign(u) * lim;
       this.vx = 0;
@@ -140,6 +147,7 @@ export class Player {
 
     const gy = groundY(this.x, this.d);
     if (this.grounded) {
+      const g = PHYS.gravity;
       const r = rampAt(this.x, this.d);
       if (r) this.onRamp = r;
       if (this.armT >= 0) this.armT += dt;
@@ -149,20 +157,26 @@ export class Player {
         const lip = this.onRamp && !r && this.d - (this.onRamp.d + this.onRamp.len) < 3 ? this.onRamp : null;
         this.launchQ = 0;
         if (lip) {
-          this.vy *= env.air;
+          // The throw is set by the kicker, not by the frame it happened on:
+          // the same kicker always gives the same flight, so it can be learned.
+          const slope = terrainY(this.x, this.d + 0.5) - terrainY(this.x, this.d - 0.5);
+          const lift = ((1.6 * lip.h) / lip.len) * Math.min(this.v, PHYS.rampSpeed);
+          this.vy = slope * this.v + (lift + PHYS.rampPop) * env.air;
           if (this.armT >= 0) {
-            this.launchQ = this.armT <= 0.15 ? 2 : 1;
+            this.launchQ = this.armT <= 0.16 ? 2 : 1;
             this.vy += PHYS.perfectLaunch * (this.launchQ === 2 ? 1 : 0.5);
           }
         }
         this.armT = -1;
         this.onRamp = null;
-        this.y = fall;
-        this.vy -= g * dt;
+        this.y = lip ? this.y + this.vy * dt : fall;
+        if (!lip) this.vy -= g * dt;
         this.leave(lip);
         if (lip) this.on.launch(lip, this.launchQ);
       } else {
-        const gvy = (gy - this.y) / dt;
+        // Riding onto a kicker from the side is a step up of metres in one frame.
+        // Unclamped, that step became a launch into the sky.
+        const gvy = clamp((gy - this.y) / dt, -60, 14);
         this.vy = this.vy + (gvy - this.vy) * 0.6;
         this.y = gy;
         if (this.armT > 0.5) this.armT = -1;
@@ -170,18 +184,18 @@ export class Player {
       }
     } else {
       this.airT += dt;
-      this.vy -= g * dt;
+      this.vy -= (this.ramp ? PHYS.airGravity : PHYS.gravity) * dt;
       this.y += this.vy * dt;
       const tr = this.trick;
       if (tr) {
         tr.t += dt;
+        tr.grab ||= this.grabHeld;
         const p = Math.min(1, tr.t / tr.dur);
-        if (tr.flip) this.flipX = tr.x0 + tr.dir * ease(p) * TAU;
-        else this.spinY = tr.y0 + tr.dir * ease(p) * TAU;
+        this.angle = ease(p) * TAU;
         if (p >= 1) this.finishTrick();
       }
-      this.grabbing = this.grabHeld && !this.trick && this.airT > 0.12;
-      if (this.grabbing) this.grabT += dt;
+      this.grabbing = this.grabHeld && this.airT > 0.12;
+      if (this.grabbing && !this.trick) this.grabT += dt;
       if (this.y <= gy) this.land(gy);
     }
   }
@@ -189,11 +203,14 @@ export class Player {
   finishTrick() {
     const tr = this.trick;
     this.trick = null;
-    this.airTricks.push(tr.type);
-    this.on.trick(tr.type, this.airTricks);
-    if (this.queued) {
+    this.angle = 0;
+    const id = TRICKS[tr.n].id + (tr.grab ? '+' : '');
+    const uses = this.airTricks.filter((x) => x === id).length;
+    this.airTricks.push(id);
+    this.on.trick(TRICKS[tr.n], tr.grab, uses, this.airTricks.length);
+    if (this.queued >= 0) {
       const q = this.queued;
-      this.queued = null;
+      this.queued = -1;
       this.start(q);
     }
   }
@@ -204,16 +221,18 @@ export class Player {
     this.grabbing = false;
     const tr = this.trick;
     let bail = false;
-    this.queued = null;
+    this.queued = -1;
     if (tr) {
       if (tr.t / tr.dur >= TRICK.landGrace) this.finishTrick();
       else bail = true;
     }
-    this.trick = this.queued = null;
-    this.spinY = this.flipX = 0;
+    this.trick = null;
+    this.queued = -1;
+    this.angle = 0;
     // keep following the slope, or the next frame reads it as a new drop
     this.vy = (groundY(this.x, this.d + 0.5) - gy) * 2 * this.v;
     this.on.land({ airT: this.airT, tricks: this.airTricks, grabT: this.grabT, launchQ: this.launchQ, ramp: this.ramp, bail });
     this.launchQ = 0;
+    this.ramp = null;
   }
 }

@@ -230,7 +230,6 @@ const SFX = {
     A.noise(t, 0.12, 0.12, { type: 'highpass', f: 5000 });
   },
   whoosh: (A, t) => A.noise(t, 0.3, 0.16, { f: 700, f2: 2400, q: 2 }),
-  grab: (A, t) => A.osc('triangle', 520, t, 0.1, 0.1, { f2: 780, glide: 0.08 }),
   land: (A, t, big) => {
     A.osc('sine', 130, t, 0.2, 0.5, { f2: 45 });
     A.noise(t, 0.25 + big * 0.2, 0.3, { type: 'lowpass', f: 1800, f2: 400 });
@@ -252,7 +251,7 @@ const SFX = {
     for (let i = 0; i < (q === 2 ? 6 : 3); i++) A.jingle(t + i * 0.085, 0.22);
   },
   miss: (A, t) => A.osc('triangle', 300, t, 0.2, 0.1, { f2: 160 }),
-  mandarin: (A, t) => {
+  cookie: (A, t) => {
     if (t - A.streakT > 0.9) A.streak = 0;
     A.streakT = t;
     const m = 76 + PENTA[A.streak % 8];

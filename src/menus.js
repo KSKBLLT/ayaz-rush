@@ -44,11 +44,11 @@ export function setupMenus(g) {
   const buyBoard = () => {
     const b = BOARDS[bi];
     if (owned()) return;
-    if (D.mand < b.price) {
+    if (D.cookies < b.price) {
       note = t('poor');
       return sfx('deny');
     }
-    D.mand -= b.price;
+    D.cookies -= b.price;
     D.boards.push(b.id);
     D.board = b.id;
     save.write();
@@ -72,7 +72,7 @@ export function setupMenus(g) {
     {
       label: () => t('board'),
       value: () => t('b_' + BOARDS[bi].id) + (owned() ? '' : ' · ' + BOARDS[bi].price),
-      icon: () => (owned() ? null : 'i-mand'),
+      icon: () => (owned() ? null : 'i-cookie'),
       left: () => setBoard(-1), right: () => setBoard(1), enter: buyBoard,
       tap: () => (owned() ? setBoard(1) : buyBoard()),
     },
@@ -81,7 +81,7 @@ export function setupMenus(g) {
   ]);
   title.onRender = () => {
     $('t-sub').textContent = t('sub');
-    $('t-mand').textContent = fmt(D.mand);
+    $('t-cookies').textContent = fmt(D.cookies);
     const boardRow = title.sel === 3;
     $('t-desc').textContent = boardRow ? note || t('bd_' + BOARDS[bi].id) + (owned() ? '' : ' ' + t('buy') + ': Enter.') : t('d_' + D.mode);
     const rec = $('t-records');

@@ -1,5 +1,5 @@
 const KEY = 'ayaz-rush-v1';
-const DEF = { mand: 0, boards: ['classic'], board: 'classic', lang: 'ru', track: 0, mode: 'delivery', scores: { delivery: [], free: [], trick: [] } };
+const DEF = { cookies: 0, boards: ['classic'], board: 'classic', lang: 'ru', track: 0, mode: 'delivery', scores: { delivery: [], free: [], trick: [] } };
 
 // localStorage can be blocked in an embedded frame; then the save lives in memory.
 export class Save {
@@ -8,6 +8,9 @@ export class Save {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) this.data = { ...this.data, ...JSON.parse(raw) };
+      // saves from the first build counted mandarins
+      if (this.data.mand) this.data.cookies += this.data.mand;
+      delete this.data.mand;
     } catch {}
   }
   write() {

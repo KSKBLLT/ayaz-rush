@@ -85,7 +85,6 @@ export class Hud {
   constructor() {
     this.el = $('hud');
     this.pops = $('h-pops');
-    this.popSlot = 0;
     this.last = {};
   }
   set(id, v) {
@@ -106,14 +105,13 @@ export class Hud {
     $('h-combo').classList.remove('on');
     $('h-items').replaceChildren();
     this.hint(null);
-    this.cue(0, false);
     this.swag(0, false);
   }
   setScore(n) {
     this.set('h-score', fmt(n));
   }
-  setMand(n) {
-    this.set('h-mand', String(n));
+  setCookies(n) {
+    this.set('h-cookies', String(n));
   }
   setGifts(n, quota) {
     this.set('h-gifts', String(n));
@@ -144,11 +142,9 @@ export class Hud {
   pop(text, cls = '', sub = '') {
     const d = el('div', 'pop ' + cls, text);
     if (sub) d.appendChild(el('small', '', sub));
-    // stagger rows so two pops in the same moment stay readable
-    d.style.top = (this.popSlot++ % 4) * 2.1 + 'em';
     this.pops.appendChild(d);
     setTimeout(() => d.remove(), 1300);
-    if (this.pops.children.length > 6) this.pops.firstChild.remove();
+    if (this.pops.children.length > 5) this.pops.firstChild.remove();
   }
   zone(small, big) {
     const z = $('h-zone');
@@ -164,13 +160,6 @@ export class Hud {
     this.last.hint = text;
     if (text) h.textContent = text;
     h.classList.toggle('on', !!text);
-  }
-  cue(side, gold) {
-    const key = side + (gold ? 'g' : '');
-    if (this.last.cue === key) return;
-    this.last.cue = key;
-    $('h-cue-l').className = 'cue' + (side < 0 ? ' on' : '') + (gold ? ' gold' : '');
-    $('h-cue-r').className = 'cue' + (side > 0 ? ' on' : '') + (gold ? ' gold' : '');
   }
   items(list) {
     const key = list.join('|');

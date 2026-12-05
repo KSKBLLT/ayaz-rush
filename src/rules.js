@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { TRICK, SCORE, SWAG } from './config.js';
+import { TRICK, SCORE, SWAG, PHYS } from './config.js';
 import { clamp, fmt } from './util.js';
-import { centerX, halfWidth, terrainY } from './course.js';
+import { centerX, halfWidth, terrainY, groundY, nextRamp } from './course.js';
 import { t } from './i18n.js';
 
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-const Q = ['ok', 'good', 'perfect'];
+const AUTO_LINE = [4, 2, 1, 6, 3, 0, 5, 7]; // the autopilot's order of tricks
 
 // Scoring rules, mixed into Game.prototype. Every action feeds one pot:
 // the pot times the multiplier is banked after a calm stretch on the snow
@@ -19,46 +19,48 @@ export const rules = {
       },
       launch: (ramp, q) => {
         this.audio.sfx('launch', q);
+        this.shake = Math.max(this.shake, 0.3);
         if (q) {
           this.hud.pop(t(q === 2 ? 'launch2' : 'launch1'), 'gold');
-          this.comboAdd(q === 2 ? TRICK.perfectLaunch : TRICK.perfectLaunch / 2);
+          this.comboAdd(q === 2 ? TRICK.perfectLaunch : TRICK.perfectLaunch / 2, false);
         }
       },
       trickStart: () => this.audio.sfx('whoosh'),
-      trick: (type, list) => {
-        const flip = type === 'back' || type === 'front';
-        const same = list.filter((x) => (x === 'back' || x === 'front') === flip).length;
-        const pts = (flip ? TRICK.flip : TRICK.spin) * same;
-        const name = flip ? t(type === 'back' ? 't_back' : 't_front') + (same > 1 ? ' ×' + same : '') : String(360 * same);
-        this.comboAdd(pts);
-        this.hud.pop(name, 'gold', '+' + fmt(pts));
-        this.audio.sfx('trick', list.length);
+      // uses: how many times this very trick was already done in the flight
+      trick: (def, grab, uses, count) => {
+        const R = this.run;
+        const pts = Math.round((TRICK.pts[def.kind] + (grab ? TRICK.grab : 0)) * TRICK.repeat[Math.min(uses, 2)]);
+        // only a new trick raises the multiplier: variety is what pays
+        this.comboAdd(pts, uses === 0);
+        this.hud.pop(t('tk_' + def.id) + (grab ? ' + ' + t('t_grab') : ''), uses ? '' : 'gold', '+' + fmt(pts));
+        this.audio.sfx('trick', count);
         this.gainSwag(SWAG.gain.trick);
-        this.run.bestTrick = Math.max(this.run.bestTrick, pts);
-        this.run.tricks++;
+        R.bestTrick = Math.max(R.bestTrick, pts);
+        R.tricks++;
+        R.firstTrick = true;
+        if (this.player.ramp) this.sendGift();
       },
       land: (info) => {
-        const R = this.run;
         const p = this.player;
-        R.grabShown = false;
         if (info.airT < 0.14) return;
         if (info.bail) {
           this.hud.pop(t('bail'), 'red');
           return this.wipeout();
         }
-        const big = clamp(info.airT / 1.4, 0, 1);
+        const big = clamp(info.airT / 1.6, 0, 1);
         this.audio.sfx('land', big);
         this.fx.puff(p.x, p.y, -p.d, 8 + big * 16, 0.6 + big * 0.6);
         this.shake = Math.max(this.shake, 0.25 + big * 0.5);
+        const kinds = new Set(info.tricks).size;
         let pts = 0;
         if (info.airT > 0.55) pts += Math.round(info.airT * TRICK.airPerSec);
         if (info.grabT > 0.2) pts += Math.round(info.grabT * TRICK.grabPerSec);
+        pts += TRICK.variety[Math.min(kinds, TRICK.variety.length - 1)];
         if (info.tricks.length || info.grabT > 0.2) {
-          this.hud.pop(t('clean'), '', '+' + fmt(pts));
+          this.hud.pop(kinds > 1 ? t('line', { n: kinds }) : t('clean'), kinds > 1 ? 'gold big' : '', '+' + fmt(pts));
           this.audio.sfx('clean', info.tricks.length);
-          R.firstTrick = true;
         }
-        if (pts) this.comboAdd(pts, info.tricks.length > 0);
+        if (pts) this.comboAdd(pts, false);
       },
     };
   },
@@ -113,9 +115,9 @@ export const rules = {
     this.audio.sfx('crash');
     this.shake = 1;
     this.fx.puff(p.x, p.y, -p.d, 30, 1.3);
-    const lost = Math.min(5, R.mand);
-    R.mand -= lost;
-    if (lost) this.fx.sparkle(p.x, p.y + 1, -p.d, 1, 0.55, 0.1, lost * 4, 1.2);
+    const lost = Math.min(5, R.cookies);
+    R.cookies -= lost;
+    if (lost) this.fx.sparkle(p.x, p.y + 1, -p.d, 0.9, 0.65, 0.3, lost * 4, 1.2);
   },
 
   collide(prevD) {
@@ -127,7 +129,7 @@ export const rules = {
         if (c.dead) continue;
         const dx = Math.abs(p.x - c.x);
         const dd = Math.abs(p.d - c.d);
-        if (dx < c.rx + 0.4 && dd < c.rd + 0.45 && hgt < c.h) {
+        if (dx < c.rx + 0.25 && dd < c.rd + 0.3 && hgt < c.h) {
           if (p.invuln > 0) continue;
           if (c.mesh) {
             c.dead = true;
@@ -139,14 +141,14 @@ export const rules = {
             p.invuln = 0.9;
             this.audio.sfx('smash');
             this.hud.pop(t('shield'), 'gold');
-            this.fx.sparkle(p.x, p.y + 1, -p.d, 0.2, 0.9, 0.8, 20, 1.3);
+            this.fx.sparkle(p.x, p.y + 1, -p.d, 1, 1, 1, 20, 1.3);
           } else this.wipeout();
           continue;
         }
         if (!c.near && prevD < c.d && p.d >= c.d && p.crashT <= 0) {
           c.near = true;
           if (dx < c.rx + 0.4) {
-            if (!p.grounded) {
+            if (!p.grounded && !p.ramp) {
               this.comboAdd(SCORE.jumpOver);
               this.hud.pop(t('over'), '', '+' + SCORE.jumpOver);
               this.gainSwag(SWAG.gain.over);
@@ -165,23 +167,23 @@ export const rules = {
   pickups() {
     const p = this.player;
     const R = this.run;
-    const rad = R.magnet > 0 || R.swagT > 0 ? 7 : 1.7;
+    const rad = R.magnet > 0 || R.swagT > 0 ? 7 : 1.9;
     for (const chunk of this.world.near(p.d, 8, 12)) {
       let dirty = false;
-      for (const m of chunk.mandarins) {
+      for (const m of chunk.cookies) {
         if (m.taken) continue;
         const dx = m.x - p.x;
         const dy = m.y - (p.y + 0.9);
         const dz = m.d - p.d;
         if (dx * dx + dy * dy * 0.5 + dz * dz > rad * rad) continue;
         m.taken = dirty = true;
-        chunk.mandMesh.setMatrixAt(m.k, ZERO);
-        R.mand++;
-        this.addScore(SCORE.mandarin);
-        this.audio.sfx('mandarin');
-        this.fx.sparkle(m.x, m.y, -m.d, 1, 0.6, 0.15, 5, 0.7);
+        chunk.cookieMesh.setMatrixAt(m.k, ZERO);
+        R.cookies++;
+        this.addScore(SCORE.cookie);
+        this.audio.sfx('cookie');
+        this.fx.sparkle(m.x, m.y, -m.d, 1, 0.8, 0.45, 5, 0.7);
       }
-      if (dirty) chunk.mandMesh.instanceMatrix.needsUpdate = true;
+      if (dirty) chunk.cookieMesh.instanceMatrix.needsUpdate = true;
       for (const u of chunk.powerups) {
         if (u.taken) continue;
         const dx = u.x - p.x;
@@ -190,7 +192,7 @@ export const rules = {
         if (dx * dx + dy * dy * 0.5 + dz * dz > 5) continue;
         u.taken = true;
         u.mesh.visible = false;
-        if (u.type === 'chai') R.shield = true;
+        if (u.type === 'milk') R.shield = true;
         else if (u.type === 'magnet') R.magnet = 10;
         else R.x2 = 10;
         this.audio.sfx('power');
@@ -200,49 +202,45 @@ export const rules = {
     }
   },
 
-  // the house the rider can hit right now, nearest to the gold stretch first
-  houseInRange(side = 0) {
-    const p = this.player;
-    let best = null;
-    for (const chunk of this.world.near(p.d, 10, 40)) {
-      for (const h of chunk.houses) {
-        if (h.state !== 0 || p.d < h.from || p.d > h.to) continue;
-        if (side && h.side === side) return h;
-        if (!best || Math.abs(p.d - h.sweet) < Math.abs(p.d - best.sweet)) best = h;
-      }
-    }
-    return best;
-  },
-
-  throwGift(side) {
+  // A trick off a kicker sends a gift to a house ahead, the one that has had
+  // the fewest so far. No button: the tricks are the delivery.
+  sendGift() {
     const R = this.run;
     const p = this.player;
-    if (R.throwCd > 0 || p.crashT > 0) return;
-    const h = this.houseInRange(side);
-    R.throwCd = 0.32;
-    R.throwAnim = 0;
-    R.throwSide = h ? h.side : side || 1;
-    this.audio.sfx('throw');
+    let h = null;
+    for (const chunk of this.world.near(p.d, 0, 130)) {
+      for (const c of chunk.houses) {
+        if (c.d < p.d + 14 || c.d > p.d + 130) continue;
+        if (!h || c.got < h.got || (c.got === h.got && c.d < h.d)) h = c;
+      }
+    }
     const g = this.gifts.find((x) => !x.on) || this.gifts[0];
     g.on = true;
     g.t = 0;
     g.house = h;
-    g.air = !p.grounded;
-    g.from.set(p.x, p.y + 1.5, -p.d);
+    g.from.set(p.x, p.y + 1.4, -p.d);
     if (h) {
-      const off = Math.abs(p.d - h.sweet);
-      g.q = off <= 4 ? 2 : off <= 10 ? 1 : 0;
+      h.got++;
       g.to.copy(h.porch);
-      g.dur = 0.5;
-      h.state = 1;
     } else {
-      // nobody home: the gift lands in the snow by the piste, no penalty
-      const d = p.d + 16;
-      const x = centerX(d) + R.throwSide * (halfWidth(d) + 3);
-      g.to.set(x, terrainY(x, d) + 0.3, -d);
-      g.dur = 0.45;
+      // no house in reach: the gift sails over the trees to the village below
+      const d = p.d + 90;
+      const side = R.gifts % 2 ? 1 : -1;
+      const x = centerX(d) + side * (halfWidth(d) + 20);
+      g.to.set(x, terrainY(x, d) + 1, -d);
     }
+    g.dur = clamp(g.from.distanceTo(g.to) / 75, 0.55, 1.3);
     g.mesh.visible = true;
+    R.throwAnim = 0;
+    R.throwSide = g.to.x < p.x ? -1 : 1;
+    R.gifts++;
+    this.addScore(SCORE.gift);
+    this.gainSwag(SWAG.gain.gift);
+    this.audio.sfx('throw');
+    if (R.quota && R.gifts === R.quota) {
+      this.hud.pop(t('quota_done'), 'big gold');
+      this.audio.sfx('bank');
+    }
   },
 
   updateGifts(dt) {
@@ -251,33 +249,18 @@ export const rules = {
       g.t += dt / g.dur;
       const k = Math.min(1, g.t);
       g.mesh.position.lerpVectors(g.from, g.to, k);
-      g.mesh.position.y += Math.sin(k * Math.PI) * 4;
+      g.mesh.position.y += Math.sin(k * Math.PI) * 7 * g.dur;
       g.mesh.rotation.set(k * 9, k * 7, 0);
       if (k < 1) continue;
       g.on = false;
       g.mesh.visible = false;
       const h = g.house;
-      if (!h) {
-        this.fx.puff(g.to.x, g.to.y, g.to.z, 8, 0.6);
-        continue;
-      }
-      const R = this.run;
-      h.state = 2;
-      h.beacon.visible = false;
-      h.decal.visible = false;
+      if (!h) continue;
       h.cheer = 1.4;
-      this.fx.confetti(h.porch.x, h.porch.y + 1, h.porch.z, 46);
-      this.fx.sparkle(h.porch.x, h.porch.y + 1.5, h.porch.z, 1, 0.85, 0.3, 20, 1.6);
-      this.audio.sfx('deliver', g.q);
-      const pts = SCORE.throw[Q[g.q]] * (g.air ? SCORE.airMail : 1);
-      this.comboAdd(pts, g.q === 2 || g.air);
-      R.gifts++;
-      if (g.q === 2) R.perfects++;
-      this.gainSwag(SWAG.gain[Q[g.q]]);
-      this.hud.pop(t(Q[g.q]), g.q === 2 ? 'gold big' : g.q === 1 ? 'gold' : '', '+' + fmt(pts));
-      if (g.air) this.hud.pop(t('airmail'), 'gold');
+      this.fx.confetti(h.porch.x, h.porch.y + 1, h.porch.z, 30);
+      this.audio.sfx('deliver', 1);
       const th = t('thanks');
-      this.hud.pop(th[(R.gifts + g.q) % th.length], 'small');
+      if (h.got === 1) this.hud.pop(th[this.run.gifts % th.length], 'small');
     }
   },
 
@@ -288,49 +271,63 @@ export const rules = {
     let h = null;
     if (this.modeId === 'delivery') {
       const d = p.d;
-      if (d < 60) h = t('h_steer' + k);
-      else if (d < 110) h = t('h_jump' + k);
-      else if (d < 165 && !p.grounded) h = t('h_trick' + k);
-      else if (d >= 168 && d < 214) h = t('h_throw' + k);
-      else if (d >= 250 && d < 292) h = t('h_gold');
-      else if (d >= 330 && d < 440) h = t('h_speed' + k);
-      else if (d >= 440 && d < 560) h = t('h_goal', { q: R.quota });
+      if (d < 62) h = t('h_steer' + k);
+      else if (d < 112 && p.grounded) h = t('h_jump' + k);
+      else if (d < 200 && !p.grounded) h = t('h_trick' + k);
+      else if (d >= 170 && d < 250) h = t('h_gift');
+      else if (d >= 250 && d < 420) h = t(p.grounded ? 'h_combo' + k : 'h_land');
+      else if (d >= 420 && d < 520) h = t('h_speed' + k);
+      else if (d >= 520 && d < 640) h = t('h_goal', { q: R.quota });
       // first flight: time slows so there is room to try a trick
-      this.slow = d > 100 && d < 165 && !p.grounded && !R.firstTrick && p.airTricks.length === 0;
+      this.slow = d > 100 && d < 200 && !p.grounded && !R.firstTrick;
     } else if (R.t < 4) h = t('h_steer' + k);
-    else if (R.t < 8) h = t(this.modeId === 'free' ? 'h_free' : 'h_trickmode');
+    else if (R.t < 9) h = t('h_trick' + k);
+    else if (R.t < 13) h = t(this.modeId === 'free' ? 'h_free' : 'h_trickmode');
     this.hud.hint(this.state === 'play' ? h : null);
+  },
+
+  // seconds until the rider touches the snow again, by stepping the arc ahead
+  timeToLand() {
+    const p = this.player;
+    const g = p.ramp ? PHYS.airGravity : PHYS.gravity;
+    for (let s = 0.05; s < 4; s += 0.05) {
+      if (p.y + p.vy * s - 0.5 * g * s * s <= groundY(p.x + p.vx * s, p.d + p.v * s)) return s;
+    }
+    return 4;
   },
 
   // Rides the course by itself. Runs only with ?auto in the address; it is
   // how the full loop from start to result gets tested without hands.
   autopilot(stick) {
     const p = this.player;
-    let want = centerX(p.d + 14) + Math.sin(p.d / 37) * 5;
+    const ramp = nextRamp(p.d, 70);
+    let want = ramp ? ramp.x : centerX(p.d + 14) + Math.sin(p.d / 37) * 5;
     for (const chunk of this.world.near(p.d, 0, 34)) {
       for (const c of chunk.colliders) {
         const ahead = c.d - p.d;
-        if (c.dead || ahead < 0 || ahead > 30 || c.type === 'fence') continue;
+        if (c.dead || ahead < 0 || ahead > 30) continue;
         if (Math.abs(c.x - want) < c.rx + 2.2) want = c.x + (want >= c.x ? 1 : -1) * (c.rx + 2.6);
       }
     }
     stick.x = clamp((want - p.x) / 4, -1, 1);
     stick.y = 0.4;
-    const h = this.houseInRange();
-    if (h && Math.abs(p.d - h.sweet) < 3) this.throwGift(h.side);
-    if (!p.grounded && p.airT > 0.08 && p.vy > 1 && !p.trick && p.airTricks.length < 1) p.tryTrick('spinL');
     if (p.grounded && p.onRamp && p.armT < 0 && p.onRamp.d + p.onRamp.len - p.d < 3) p.jump();
+    if (!p.grounded && !p.trick && p.airT > 0.1) {
+      const n = AUTO_LINE[p.airTricks.length % AUTO_LINE.length];
+      p.grabHeld = p.airTricks.length % 3 === 2;
+      if (this.timeToLand() > TRICK.dur[2] + 0.12) p.tryTrick(n);
+    }
   },
 };
 
-export function makeGifts(scene, geo, mat, n = 4) {
+export function makeGifts(scene, geo, mat, n = 8) {
   const list = [];
   for (let i = 0; i < n; i++) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.visible = false;
-    mesh.scale.setScalar(1.3);
+    mesh.scale.setScalar(2);
     scene.add(mesh);
-    list.push({ mesh, on: false, t: 0, dur: 0.5, q: 0, air: false, house: null, from: new THREE.Vector3(), to: new THREE.Vector3() });
+    list.push({ mesh, on: false, t: 0, dur: 0.5, house: null, from: new THREE.Vector3(), to: new THREE.Vector3() });
   }
   return list;
 }
