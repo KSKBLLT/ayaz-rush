@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { CHUNK, PHYS, ZONES } from './config.js';
-import { centerX, halfWidth, terrainY, laneNear, laneU, addLane } from './course.js';
+import { centerX, centerSlope, halfWidth, terrainY, laneNear, laneU, addLane } from './course.js';
 import { LANE, zoneIndex } from './spawner.js';
 import * as P from './props.js';
 import * as G from './gates.js';
-import { matrix, put } from './geo.js';
+import { matrix, put, box } from './geo.js';
 
-const SIGN = { asyk: 'АСЫҚ АТУ', ring: 'ШАҢЫРАҚ', baige: 'БӘЙГЕ' };
-const KICK = 58; // ring game: the kicker starts this far into the lane
+const SIGN = { asyk: 'АСЫҚ АТУ', ring: 'ШАҢЫРАҚ', baige: 'БӘЙГЕ', mergen: 'МЕРГЕН' };
+const TOTAL = { asyk: 7, ring: 3, baige: 1, mergen: 8 };
+// The rider comes down on the shelf of a lane 60 to 80 m past its mouth, by
+// how well the fork kicker was taken, so what the lane holds starts after that.
+const KICK = 90; // ring game: the kicker starts this far into the lane
 const vTmp = new THREE.Vector3();
 const KH = 4.6; // height and length of that kicker
 const KL = 14;
@@ -25,7 +28,7 @@ function flight(x, lip, dd, v) {
 // the side lanes with their mini-games.
 export const extras = {
   initExtras() {
-    this.bits = { mark: G.archMark(), ring: G.shanyrak(), asyk: [G.asyk(), G.asyk(0xe2553f, 0xff8a6a)], lost: { hat: G.LOST.hat(), mitten: G.LOST.mitten() }, beam: G.beam() };
+    this.bits = { mark: G.archMark(), ring: G.shanyrak(), target: G.target(), asyk: [G.asyk(), G.asyk(0xe2553f, 0xff8a6a)], lost: { hat: G.LOST.hat(), mitten: G.LOST.mitten() }, beam: G.beam() };
     this.rival = new THREE.Mesh(G.rival(), this.matLit);
     this.rival.castShadow = true;
     this.rival.visible = false;
@@ -36,7 +39,7 @@ export const extras = {
   // so the terrain and the banks are built around it.
   openLane(ev) {
     const d = ev.i0 * CHUNK;
-    if (!laneNear(d + 1)) addLane({ d, len: LANE.len, side: ev.side, w: LANE.w, type: ev.type, chunk: ev.i0 + LANE.chunks - 1, start: d + 52, fin: d + 182, hits: 0, total: ev.type === 'asyk' ? 7 : ev.type === 'ring' ? 3 : 1 });
+    if (!laneNear(d + 1)) addLane({ d, len: LANE.len, side: ev.side, w: LANE.w, type: ev.type, chunk: ev.i0 + LANE.chunks - 1, start: d + 76, fin: d + 182, hits: 0, total: TOTAL[ev.type] });
     return laneNear(d + 1);
   },
 
@@ -46,8 +49,9 @@ export const extras = {
     const d0 = plan.i * CHUNK;
     const here = (o) => o.d >= d0 && o.d < d0 + CHUNK;
     const u = (d) => laneU(L, d);
-    const it = { flags: [], targets: [], rings: [] };
-    for (let d = L.d + 46; d <= L.d + L.len - 46; d += 9) it.flags.push({ d });
+    const it = { flags: [], ice: [], targets: [], rings: [], shots: [] };
+    for (let d = L.d + 10; d <= L.d + L.len - 40; d += 12) it.flags.push({ d });
+    for (let d = L.d + 6; d <= L.d + L.len - 40; d += 2.4) it.ice.push({ d });
     const cookies = [];
     if (L.type === 'ring') {
       // three hoops in a row right off the lip, where every launch still flies the same line
@@ -61,8 +65,15 @@ export const extras = {
       const fx = (dd) => x + PHYS.carry * (centerX(k + KL + dd) - centerX(k + KL));
       for (const dd of [8, 16, 24]) it.rings.push({ x: fx(dd), d: k + KL + dd, h: h(dd) + 0.9 });
       for (let dd = 4; dd < 50 && h(dd) > 1; dd += 6) cookies.push({ u: fx(dd) - centerX(k + KL + dd), d: k + KL + dd, h: h(dd) });
+    } else if (L.type === 'mergen') {
+      // targets on posts along both banks of the lane, on the ice wall and on the far side
+      for (let k = 0; k < L.total; k++) {
+        const d = L.d + 86 + k * 10;
+        const edge = halfWidth(d) + (k % 2 ? 2.2 : LANE.w + 2.5);
+        it.shots.push({ u: L.side * edge, d, h: 2.3 + (k % 3) * 0.7 });
+      }
     } else if (L.type === 'asyk') {
-      for (let k = 0; k < L.total; k++) it.targets.push({ u: u(L.d + 56 + k * 18) + 2.8 * Math.sin(k * 1.7), d: L.d + 56 + k * 18, k });
+      for (let k = 0; k < L.total; k++) it.targets.push({ u: u(L.d + 84 + k * 13) + 2.8 * Math.sin(k * 1.7), d: L.d + 84 + k * 13, k });
     } else for (let d = L.start + 8; d < L.fin; d += 8) cookies.push({ u: u(d), d, h: 0 });
     plan.cookies.push(...cookies.filter(here));
     for (const k in it) it[k] = it[k].filter(here);
@@ -112,12 +123,24 @@ export const extras = {
         this.moveRival(0);
       }
     }
-    // pennants between the piste and the lane
-    for (const f of it.flags) place(this.proto.flag, X(side * (halfWidth(f.d) + 0.7), f.d), f.d, side > 0 ? 0 : Math.PI, 0.55);
+    // the wall of ice blocks along the edge of the shelf, pennants over it
+    for (const f of it.flags) place(this.proto.flag, X(side * (halfWidth(f.d) + 3.4), f.d), f.d, side > 0 ? 0 : Math.PI, 0.55);
+    for (const b of it.ice) {
+      const x = X(side * (halfWidth(b.d) + 2.2), b.d);
+      const k = Math.round((b.d - L.d) / 2.4);
+      lit.push(put(box(0.9, 1 + (k % 3) * 0.18, 2.1, 0x8fc8f0, k % 2 ? 0xdff4ff : 0xbfe6ff), x, terrainY(x, b.d) + 0.25, -b.d, 0, -Math.atan(centerSlope(b.d))));
+    }
     for (const g of it.targets) {
       const x = X(g.u, g.d);
       const y = terrainY(x, g.d);
       chunk.targets.push({ x, y, d: g.d, dead: false, mesh: mesh(this.bits.asyk[g.k % 3 === 1 ? 1 : 0], this.matGlow, x, y - 0.1, g.d, 1.5) });
+    }
+    for (const g of it.shots) {
+      const x = X(g.u, g.d);
+      const ground = terrainY(x, g.d);
+      const y = ground + g.h;
+      lit.push(put(G.pole(g.h), x, ground + g.h / 2 - 0.4, -g.d));
+      chunk.shots.push({ x, y, d: g.d, dead: false, aimed: false, mesh: mesh(this.bits.target, this.matGlow, x, y, g.d) });
     }
     for (const g of it.rings) {
       const x = g.x;

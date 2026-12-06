@@ -27,6 +27,15 @@ export const rules = {
         }
       },
       trickStart: () => this.audio.sfx('whoosh'),
+      // the ice wall of a lane turns the rider back to the piste
+      bump: () => {
+        const p = this.player;
+        if (this.run.t - (this.bumpAt ?? -9) < 0.4) return; // held into the wall, it knocks once
+        this.bumpAt = this.run.t;
+        this.audio.sfx('knock', 1);
+        this.fx.puff(p.x, p.y + 0.5, -p.d, 8, 0.6);
+        this.shake = Math.max(this.shake, 0.2);
+      },
       // uses: how many times this very trick was already done in the flight
       trick: (def, grab, uses, count) => {
         const R = this.run;
@@ -54,6 +63,7 @@ export const rules = {
         }
         const big = clamp(info.airT / 1.6, 0, 1);
         this.audio.sfx('land', big);
+        if (big > 0.55 && info.tricks.length) this.pipeline?.wave(this.rider.root.position, this.camera, big);
         this.fx.puff(p.x, p.y, -p.d, 8 + big * 16, 0.6 + big * 0.6);
         this.shake = Math.max(this.shake, 0.25 + big * 0.5);
         const kinds = new Set(info.tricks).size;
@@ -119,6 +129,7 @@ export const rules = {
     R.mult = 0;
     R.crashes++;
     this.audio.sfx('crash');
+    this.pipeline?.wave(this.rider.root.position, this.camera, 1.3);
     this.shake = 1;
     this.fx.puff(p.x, p.y, -p.d, 30, 1.3);
     const lost = Math.min(5, R.cookies);
@@ -225,7 +236,7 @@ export const rules = {
     const delivery = this.modeId === 'delivery';
     const moving = delivery ? p.d > AVAL.hold || R.t > AVAL.holdMax : R.t > AVAL.holdT;
     const F = AVAL.freePace;
-    const pace = delivery ? lerp(AVAL.pace[0], AVAL.pace[1], clamp(p.d / MODES.delivery.len, 0, 1)) : lerp(F[0], F[1], clamp(p.d / F[2], 0, 1));
+    const pace = (delivery ? lerp(AVAL.pace[0], AVAL.pace[1], clamp(p.d / MODES.delivery.len, 0, 1)) : lerp(F[0], F[1], clamp(p.d / F[2], 0, 1))) * this.hero().aval;
     if (moving && !R.chased) {
       R.chased = true;
       this.hud.zone(t('av_small'), t('av_big'));
@@ -334,7 +345,7 @@ export const rules = {
     const p = this.player;
     const k = this.input.usesKeys ? '_k' : '';
     let h = this.eventHint();
-    if (h) this.slow = false;
+    if (h) this.slow = this.aiming(); // the range slows time down
     else if (this.modeId === 'delivery') {
       const d = p.d;
       if (d < 62) h = t('h_steer' + k);
@@ -344,11 +355,13 @@ export const rules = {
       else if (d >= 250 && d < 420) h = t((p.grounded ? 'h_combo' : 'h_circle') + k);
       else if (d >= 420 && d < 520) h = t('h_speed' + k);
       else if (d >= 520 && d < 640) h = t('h_goal', { q: R.quota });
+      else if (d >= 640 && d < 800 && this.hero().glide < 1) h = t('h_glide' + k);
       // first flight: time slows so there is room to try a trick
       this.slow = d > 100 && d < 200 && !p.grounded && !R.firstTrick;
     } else if (R.t < 4) h = t('h_steer' + k);
     else if (R.t < 9) h = t('h_trick' + k);
     else if (R.t < 13) h = t(this.modeId === 'free' ? 'h_free' : 'h_trickmode');
+    else if (R.t < 18 && this.hero().glide < 1) h = t('h_glide' + k);
     this.hud.hint(this.state === 'play' ? h : null);
   },
 
@@ -365,7 +378,8 @@ export const rules = {
       }
     }
     stick.x = clamp((want - p.x) / 4, -1, 1);
-    stick.y = this.run.ev && this.run.ev.st === 1 ? 1 : 0.4; // flat out in a race
+    stick.y = this.run.ev && this.run.ev.st === 1 && this.run.ev.type === 'baige' ? 1 : 0.4; // flat out in a race
+    if (this.aiming()) this.shoot(null);
     if (p.grounded && p.onRamp && p.armT < 0 && p.onRamp.d + p.onRamp.len - p.d < 3) p.jump();
     if (!p.grounded && !p.trick && p.airT > 0.1) {
       const n = AUTO_LINE[p.airTricks.length % AUTO_LINE.length];

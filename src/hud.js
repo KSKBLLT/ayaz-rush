@@ -1,6 +1,7 @@
 import { t } from './i18n.js';
 import { fmt, clamp } from './util.js';
 import { AVAL } from './config.js';
+import { POST } from './post.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -166,11 +167,7 @@ export class Hud {
     const a = $('h-aval');
     a.classList.toggle('on', on);
     a.classList.toggle('hot', hot);
-    const frost = on ? Math.round(clamp(1 - gap / AVAL.warn, 0, 1) * 8) / 10 : 0;
-    if (this.last.frost !== frost) {
-      this.last.frost = frost;
-      $('frost').style.opacity = frost;
-    }
+    POST.uFrost.value = on ? clamp(1 - gap / AVAL.warn, 0, 1) : 0;
     if (!on) return;
     this.set('h-aval-l', t('av') + ' · ' + Math.max(0, Math.round(gap)) + ' ' + t('m'));
     $('h-aval-b').style.width = Math.round(clamp(1 - gap / AVAL.warn, 0, 1) * 100) + '%';
@@ -182,6 +179,7 @@ export class Hud {
     f.classList.add('on');
   }
   swag(frac, on) {
+    POST.uSwag.value = on ? 1 : 0;
     $('h-swag').style.width = Math.round(frac * 100) + '%';
     $('h-swag').parentElement.parentElement.classList.toggle('on', on);
   }

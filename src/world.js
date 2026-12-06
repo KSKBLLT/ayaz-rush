@@ -171,7 +171,7 @@ export class World {
     const lit = [];
     const glow = [];
     const lights = [];
-    const chunk = { i, group, colliders: [], cookies: [], cookieMesh: null, powerups: [], houses: [], pools: [], arches: [], targets: [], rings: [], find: null };
+    const chunk = { i, group, colliders: [], cookies: [], cookieMesh: null, powerups: [], houses: [], pools: [], arches: [], targets: [], rings: [], shots: [], find: null };
     const X = (u, d) => centerX(d) + u;
 
     const place = (proto, x, d, ry = 0, s = 1, sink = 0) => {
@@ -272,7 +272,7 @@ export class World {
 
     // kickers
     for (const k of plan.ramps) {
-      const ramp = { x: X(k.u, k.d + k.len / 2), d: k.d, len: k.len, w: k.w, h: k.h, big: !!k.big, lane: !!k.lane, chunk: i, used: false };
+      const ramp = { x: X(k.u, k.d + k.len / 2), d: k.d, len: k.len, w: k.w, h: k.h, big: !!k.big, lane: !!k.lane, hop: k.hop || 0, chunk: i, used: false };
       addRamp(ramp);
       group.add(new THREE.Mesh(this.rampGeo(ramp), this.matRamp));
       // flags at the lip: a kicker has to be seen from far up the piste

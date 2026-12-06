@@ -3,7 +3,7 @@ import { fillMailbox, renewMailbox } from './quests.js';
 const KEY = 'ayaz-rush-v1';
 // letters: the mailbox; done: letters fulfilled; bonus: pickups bought in the shop
 const DEF = {
-  v: 4, cookies: 0, boards: ['classic'], board: 'classic', lang: 'ru', track: 0, mode: 'delivery',
+  v: 4, cookies: 0, boards: ['classic'], board: 'classic', hero: 'ayaz', lang: 'ru', track: 0, mode: 'delivery',
   scores: { delivery: [], free: [], trick: [] }, letters: [], done: 0, mail: 0, runs: 0, bonus: ['milk'],
 };
 
@@ -35,10 +35,10 @@ export class Save {
     } catch {}
   }
   // returns true when the score is the new best for the mode
-  addScore(mode, score, rank) {
+  addScore(mode, score, rank, hero) {
     const list = this.data.scores[mode];
     const best = list.length ? list[0].score : 0;
-    list.push({ score, rank, date: new Date().toISOString().slice(0, 10) });
+    list.push({ score, rank, hero, date: new Date().toISOString().slice(0, 10) });
     list.sort((a, b) => b.score - a.score);
     list.length = Math.min(list.length, 5);
     this.write();

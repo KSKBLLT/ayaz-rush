@@ -88,6 +88,7 @@ export class Sky {
     this.uni = {
       uTop: { value: new THREE.Vector3() }, uMid: { value: new THREE.Vector3() }, uHor: { value: new THREE.Vector3() },
       uSun: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3() },
+      uTime: LOOK.uTime, uAur: { value: 0 },
     };
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(900, 24, 12),
@@ -97,7 +98,7 @@ export class Sky {
         depthWrite: false,
         fog: false,
         vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: `uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunDir; varying vec3 vP;
+        fragmentShader: `uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uSunDir; uniform float uTime; uniform float uAur; varying vec3 vP;
           float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
           float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
           void main(){ vec3 n = normalize(vP);
@@ -106,6 +107,18 @@ export class Sky {
             vec3 c = b < 0.34 ? mix(uHor, uMid, b / 0.34) : mix(uMid, uTop, (b - 0.34) / 0.66);
             float s = dot(n, uSunDir);
             c = mix(c, uSun, step(0.9975, s) + 0.35 * step(0.994, s) * (1.0 - step(0.9975, s)));
+            // Northern lights over the range ahead: curtains that sway and
+            // shimmer, cut into the same flat dithered bands as the sky.
+            if (uAur > 0.0) {
+              float az = atan(n.x, -n.z);
+              float w = sin(az * 3.0 + uTime * 0.11 + sin(az * 7.0 - uTime * 0.17) * 0.9);
+              float hgt = n.y - (0.13 + 0.06 * w);
+              float cur = step(0.0, hgt) * (1.0 - smoothstep(0.0, 0.2 + 0.08 * w, hgt));
+              float rays = 0.55 + 0.45 * sin(az * 55.0 + w * 5.0 + uTime * 0.6);
+              float a = cur * rays * smoothstep(-0.5, 0.4, -n.z) * uAur;
+              a = floor(a * 4.0 + bayer4(gl_FragCoord.xy) * 0.95) / 4.0;
+              c = mix(c, mix(vec3(0.25, 1.0, 0.62), vec3(0.75, 0.35, 1.0), smoothstep(0.03, 0.22, hgt)), a * 0.6);
+            }
             gl_FragColor = vec4(c, 0.0); }`,
       })
     );
@@ -163,6 +176,7 @@ export class Sky {
     this.dir.set(...A.sunDir).lerp(va.set(...B.sunDir), t).normalize();
     this.uni.uSunDir.value.copy(this.dir);
     this.stars.material.opacity = A.stars + (B.stars - A.stars) * t;
+    this.uni.uAur.value = this.stars.material.opacity;
     mixCol('rim', LOOK.uRim.value);
     LOOK.uPoolI.value = A.pool + (B.pool - A.pool) * t;
   }

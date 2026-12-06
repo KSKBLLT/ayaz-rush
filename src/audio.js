@@ -1,6 +1,30 @@
 // All sound is synthesised in WebAudio: no sample files, no licences.
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+const HAPTIC = !!navigator.vibrate && matchMedia('(pointer: coarse)').matches;
+const BUZZ = { jump: 8, launch: 16, land: 12, crash: [35, 40, 35], smash: 25, arch: 7, ring: 18, knock: 12, found: [20, 30, 20], deliver: 6, near: 5, alarm: [60, 60, 60], go: 30, hit: 14 };
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+// Half a second of silence as a WAV file, made here so nothing is downloaded.
+function silence() {
+  const n = 4000;
+  const b = new DataView(new ArrayBuffer(44 + n));
+  const str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  b.setUint32(4, 36 + n, true);
+  str(8, 'WAVEfmt ');
+  b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true);
+  b.setUint16(22, 1, true);
+  b.setUint32(24, 8000, true);
+  b.setUint32(28, 8000, true);
+  b.setUint16(32, 1, true);
+  b.setUint16(34, 8, true);
+  str(36, 'data');
+  b.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
 
 export class AudioEngine {
   constructor() {
@@ -9,12 +33,23 @@ export class AudioEngine {
     this.streakT = 0;
   }
 
+  // Called from every gesture. A phone lets sound start only inside one, and
+  // iOS also has states of its own ('interrupted' after a call or a switch
+  // of apps), so anything but 'running' gets another resume.
   init() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.ctx.state !== 'running' && !document.hidden) this.ctx.resume().catch(() => {});
+      this.session();
       return;
     }
     const C = (this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }));
+    // iOS opens the output only once a sound starts inside a gesture
+    const one = C.createBufferSource();
+    one.buffer = C.createBuffer(1, 1, 22050);
+    one.connect(C.destination);
+    one.start(0);
+    if (C.state !== 'running') C.resume().catch(() => {});
+    this.session();
     const gain = (v, to) => {
       const g = C.createGain();
       g.gain.value = v;
@@ -82,6 +117,32 @@ export class AudioEngine {
     this.carve = loop('bandpass', 1400, 0.7);
     this.wind = loop('lowpass', 420, 0.3);
     this.roar = loop('lowpass', 150, 0.9);
+  }
+
+  // An iPhone with the ring switch on silent mutes web audio, which is how
+  // a game on a phone ended up without music. Media is let through: Safari
+  // 16.4+ is told so outright, older ones get a silent clip on a loop.
+  session() {
+    if (!IOS) return;
+    if (navigator.audioSession) {
+      navigator.audioSession.type = 'playback';
+      return;
+    }
+    if (!this.tag) {
+      this.tag = new Audio(silence());
+      this.tag.loop = true;
+      this.tag.setAttribute('playsinline', '');
+    }
+    if (this.tag.paused && !document.hidden) this.tag.play().catch(() => {});
+  }
+
+  // a hidden page goes quiet and gives the phone its battery back
+  sleep(hidden) {
+    if (!this.ctx) return;
+    if (hidden) {
+      this.ctx.suspend().catch(() => {});
+      this.tag?.pause();
+    } else this.init();
   }
 
   get now() {
@@ -201,6 +262,8 @@ export class AudioEngine {
   }
 
   sfx(name, a = 0, b = 0) {
+    // a phone also feels the big moments in the hand
+    if (BUZZ[name] && HAPTIC) navigator.vibrate(BUZZ[name]);
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.now + 0.005;
     const S = SFX[name];

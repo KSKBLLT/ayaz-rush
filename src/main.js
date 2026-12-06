@@ -14,7 +14,25 @@ import { setupMenus } from './menus.js';
 import { setLang } from './i18n.js';
 
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+// Without WebGL there is no game: say so on the page instead of a black screen.
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  const m = document.createElement('p');
+  m.id = 'nogl';
+  m.textContent = 'Браузер не дал WebGL: включите аппаратное ускорение или откройте игру в Chrome. · Браузер WebGL бермеді. · This browser gave no WebGL: turn on hardware acceleration or open the game in Chrome.';
+  document.body.append(m);
+  throw err;
+}
+// Served from a site, the page can be installed to the home screen. From
+// the disk a manifest only fails to load, so it is added for http(s) alone.
+if (location.protocol.startsWith('http')) {
+  const l = document.createElement('link');
+  l.rel = 'manifest';
+  l.href = 'assets/icon/manifest.webmanifest';
+  document.head.append(l);
+}
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap; // hard edges, one tap
 const pipeline = new Pipeline(renderer);
@@ -60,7 +78,9 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-// browsers allow sound only after a gesture
+// Browsers allow sound only inside a gesture. For a finger that is the lift
+// (touchend, pointerup), not the touch: Safari ignores a sound started on
+// touchstart or pointerdown. Every kind is listened to, before the game sees it.
 const unlock = () => {
   audio.init();
   if (!music.timer) {
@@ -68,10 +88,17 @@ const unlock = () => {
     music.setMode(game.state === 'title' || game.state === 'result', false);
   }
 };
-addEventListener('pointerdown', unlock);
-addEventListener('keydown', unlock);
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { capture: true, passive: true });
 addEventListener('keydown', (e) => e.code === 'KeyM' && game.state !== 'title' && menus.nextTrack());
-document.addEventListener('visibilitychange', () => document.hidden && game.state === 'play' && game.togglePause());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.state === 'play') game.togglePause();
+  audio.sleep(document.hidden);
+});
+
+// iOS ignores user-scalable=no: a pinch or a double tap would zoom the page
+for (const ev of ['gesturestart', 'dblclick']) document.addEventListener(ev, (e) => e.preventDefault());
+input.rampNear = () => game.state === 'play' && game.player.grounded && !!game.player.rampAhead();
+input.aimNear = () => game.state === 'play' && game.aiming();
 
 const q = new URLSearchParams(location.search);
 game.auto = q.has('auto');
@@ -79,6 +106,7 @@ game.noLane = q.get('auto') === 'main'; // the autopilot keeps to the piste and 
 const fast = Number(q.get('fast')) || 1;
 
 rider.setBoard(game.board());
+rider.setHero(game.hero().id);
 game.enterTitle(save.data.mode);
 
 // The first frame's timestamp can be earlier than any clock read here, so the
@@ -109,4 +137,5 @@ requestAnimationFrame(frame);
 
 window.__game = game; // handle for tests and the console
 game.renderer = renderer;
+game.pipeline = pipeline;
 game.lines = () => lines;

@@ -19,12 +19,13 @@ export const QUESTS = {
   dist: { n: [2500, 4500, 7000], r: [30, 60, 100] }, // metres in one free ride
   arches: { n: [30, 45, 60], r: [30, 60, 100] }, // arches in one run
   // These change the course. A find_* letter puts the lost thing on the
-  // piste; the other three bring their mini-game to the first fork.
+  // piste; the other four bring their mini-game to the first fork.
   find_hat: { n: [1, 1, 1], r: [40, 55, 70] },
   find_mitten: { n: [1, 1, 1], r: [40, 55, 70] },
   asyk: { n: [5, 10, 14], r: [35, 60, 90], sum: true }, // asyks knocked over
   ring: { n: [2, 4, 6], r: [35, 60, 90], sum: true }, // shanyraks flown through
   baige: { n: [1, 2, 3], r: [40, 65, 95], sum: true }, // sleigh races won
+  mergen: { n: [4, 8, 14], r: [35, 60, 90], sum: true }, // targets of the range knocked down
 };
 // the first three show what a letter can do; after that the order is drawn
 const FIRST = ['find_hat', 'asyk', 'line'];
@@ -85,6 +86,7 @@ function runValue(q, R, mode) {
     case 'asyk': return R.asyks;
     case 'ring': return R.rings;
     case 'baige': return R.baige;
+    case 'mergen': return R.mergen;
   }
   if (isFind(q)) return R.found === q.slice(5) ? 1 : 0;
   return 0;

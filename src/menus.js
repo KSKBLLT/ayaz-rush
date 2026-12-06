@@ -1,4 +1,4 @@
-import { BOARDS, MODE_IDS, BONUSES } from './config.js';
+import { BOARDS, MODE_IDS, BONUSES, HEROES } from './config.js';
 import { LANGS, setLang, lang, t } from './i18n.js';
 import { TRACKS } from './music.js';
 import { Menu, el } from './hud.js';
@@ -37,6 +37,11 @@ export function setupMenus(g) {
     D.track = cyc(TRACKS.length, D.track, d);
     save.write();
     music.start(D.track);
+  };
+  const setHero = (d) => {
+    D.hero = HEROES[cyc(HEROES.length, Math.max(0, HEROES.findIndex((h) => h.id === D.hero)), d)].id;
+    save.write();
+    rider.setHero(D.hero);
   };
   const setBoard = (d) => {
     bi = cyc(BOARDS.length, bi, d);
@@ -77,6 +82,8 @@ export function setupMenus(g) {
     drawTabs();
   };
   const play = () => {
+    // a phone gets the whole screen, without the address bar
+    if (matchMedia('(pointer: coarse)').matches && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     bi = Math.max(0, BOARDS.findIndex((b) => b.id === D.board));
     rider.setBoard(g.board());
     g.start(D.mode);
@@ -131,6 +138,7 @@ export function setupMenus(g) {
     return [
       { main: true, label: () => t('play'), enter: play },
       { label: () => t('mode'), value: () => t('m_' + D.mode), left: () => setMode(-1), right: () => setMode(1), enter: play },
+      { label: () => t('hero'), value: () => t('hero_' + D.hero), left: () => setHero(-1), right: () => setHero(1), enter: play },
       { label: () => t('music'), value: () => TRACKS[D.track].name, left: () => setTrack(-1), right: () => setTrack(1) },
       { label: () => t('records'), enter: () => (showRec = !showRec) },
       { label: () => t('lang'), value: () => LANG_NAME[D.lang], left: () => setL(-1), right: () => setL(1) },
@@ -180,7 +188,7 @@ export function setupMenus(g) {
       if (note) lines.push(el('b', '', note));
       else if (b) lines.push(el('span', '', t('bnd_' + b.id)), ...(has(b) ? [] : [el('span', '', t('shop_note'))]));
       else lines.push(el('span', '', t('bd_' + BOARDS[bi].id) + (owned() ? '' : ' ' + t('buy') + ': Enter.')));
-    } else lines.push(el('span', '', t('d_' + D.mode)));
+    } else lines.push(el('span', '', t(title.sel === 2 ? 'hd_' + D.hero : 'd_' + D.mode)));
     $('t-desc').replaceChildren(...lines);
     const rec = $('t-records');
     rec.hidden = !showRec || tab !== 'ride';
@@ -188,7 +196,7 @@ export function setupMenus(g) {
       const list = D.scores[D.mode];
       rec.replaceChildren(
         ...(list.length
-          ? list.map((s, i) => el('li', '', null, [el('span', '', `${i + 1}. ${s.rank}`), el('span', '', fmt(s.score)), el('span', '', s.date)]))
+          ? list.map((s, i) => el('li', '', null, [el('span', '', `${i + 1}. ${s.rank}`), el('span', '', fmt(s.score)), el('span', '', s.hero === 'snow' ? t('hero_snow') : s.date)]))
           : [el('li', '', t('none'))])
       );
     }

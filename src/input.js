@@ -39,6 +39,8 @@ export class Input {
     this.extraHold = 0;
     this.touch = null;
     this.usesKeys = !matchMedia('(pointer: coarse)').matches; // picks the wording of hints
+    this.rampNear = () => false; // set by the game: is a kicker close ahead
+    this.aimNear = () => false; // and is a range open, where a touch throws a snowball
 
     const radius = () => Math.max(46, Math.min(innerWidth, innerHeight) * 0.11);
 
@@ -46,14 +48,23 @@ export class Input {
       if (!this.enabled) return;
       if (e.pointerType === 'touch') this.usesKeys = false;
       el.setPointerCapture?.(e.pointerId);
-      const p = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, t: performance.now() };
+      const p = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, t: performance.now(), jumped: false };
       this.ptr.set(e.pointerId, p);
       if (this.stickId === null) {
         this.stickId = e.pointerId;
         this.showViz(p);
+        // On a kicker a tap counts the moment the finger lands: waiting for
+        // the lift cost a tenth of a second and the best launch with it.
+        if (this.aimNear()) {
+          p.jumped = true;
+          this.events.push({ type: 'shoot', sx: e.clientX, sy: e.clientY });
+        } else if (this.rampNear()) {
+          p.jumped = true;
+          this.events.push({ type: 'jump' });
+        }
       } else {
         this.extraHold++;
-        this.events.push({ type: 'jump' });
+        this.events.push({ type: 'jump', sx: e.clientX, sy: e.clientY });
       }
     });
     el.addEventListener('pointermove', (e) => {
@@ -82,7 +93,7 @@ export class Input {
       this.ptr.delete(e.pointerId);
       if (e.pointerId === this.stickId) {
         // a quick touch that went nowhere is a jump
-        if (this.enabled && performance.now() - p.t < 220 && Math.hypot(p.x - p.x0, p.y - p.y0) < 16) this.events.push({ type: 'jump' });
+        if (this.enabled && !p.jumped && performance.now() - p.t < 220 && Math.hypot(p.x - p.x0, p.y - p.y0) < 16) this.events.push({ type: 'jump', sx: p.x0, sy: p.y0 });
         this.stickId = null;
         this.touch = null;
         this.viz.style.opacity = 0;

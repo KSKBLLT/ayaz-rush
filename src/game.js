@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { PHYS, TRICK, TRICKS, SCORE, SWAG, ZONES, MODES, BOARDS, TURBO } from './config.js';
+import { PHYS, TRICK, TRICKS, SCORE, SWAG, ZONES, MODES, BOARDS, HEROES, TURBO } from './config.js';
 import { clamp, damp, smooth, fmt } from './util.js';
 import { centerX, groundY, terrainY } from './course.js';
 import { zoneIndex, findChunk } from './spawner.js';
 import { Player } from './player.js';
 import { rules, makeGifts } from './rules.js';
 import { events } from './events.js';
+import { mergen, makeBalls } from './mergen.js';
 import { Avalanche } from './avalanche.js';
 import { progress, commit } from './quests.js';
 import { t } from './i18n.js';
@@ -20,6 +21,7 @@ export class Game {
     Object.assign(this, ctx); // scene camera world sky fx rider trail audio music hud input save
     this.player = new Player(this.callbacks());
     this.gifts = makeGifts(this.scene, this.world.proto.gift, this.world.matGlow);
+    this.balls = makeBalls(this.scene, this.world.matGlow);
     this.aval = new Avalanche(this.scene, this.fx);
     this.state = 'title';
     this.modeId = this.save.data.mode;
@@ -43,12 +45,16 @@ export class Game {
       cookiesAll: 0, nears: 0, circles: 0, perfects: 0, grabs: 0, escapes: 0, bestLine: 0, dist: 0,
       turbo: 0, close: false, chased: false, late: false, told: [],
       // arches, the mini-games of the forks, the lost thing of a letter
-      arches: 0, archRow: 0, archAll: 0, asyks: 0, rings: 0, baige: 0, ev: null, evId: -1, find: null, found: null, findI: -1,
+      arches: 0, archRow: 0, archAll: 0, asyks: 0, rings: 0, baige: 0, mergen: 0, ev: null, evId: -1, find: null, found: null, findI: -1,
     };
   }
 
   board() {
     return BOARDS.find((b) => b.id === this.save.data.board) || BOARDS[0];
+  }
+
+  hero() {
+    return HEROES.find((h) => h.id === this.save.data.hero) || HEROES[0];
   }
 
   setState(s) {
@@ -84,7 +90,9 @@ export class Game {
     const D = this.save.data;
     const seed = modeId === 'delivery' && !D.runs ? 2027 : 1 + Math.floor(Math.random() * 1e6);
     // the shop decides which pickups lie on the piste, the letters in hand what else does
-    const asks = this.asks();
+    const h = this.hero();
+    const asks = { ...this.asks(), hard: h.hard };
+    this.rider.setHero(h.id);
     this.world.reset(modeId, seed, 20, D.bonus.filter((b) => b !== 'bell' || cfg.aval), asks);
     this.player.reset(20);
     this.trail.clear();
@@ -92,7 +100,7 @@ export class Game {
     this.gifts.forEach((g) => ((g.on = false), (g.mesh.visible = false)));
     const R = (this.run = this.blankRun());
     R.timeLeft = cfg.time;
-    R.quota = cfg.quota || 0;
+    R.quota = cfg.quota ? cfg.quota + h.quota : 0;
     R.archAll = cfg.arches || 0;
     R.find = (modeId !== 'trick' && asks.find) || null;
     R.findI = R.find ? findChunk(modeId, seed, asks) : -1;
@@ -141,12 +149,14 @@ export class Game {
         }
       }
     }
+    this.rdt = dt;
     if (this.state === 'play' || this.state === 'finish') this.step(dt * (this.slow ? 0.45 : 1), ev);
 
     if (this.state !== 'pause') {
       this.world.update(p.d, dt);
       this.fx.update(dt, this.camera, this.viewH || innerHeight);
       this.updateGifts(dt);
+      this.updateBalls(dt);
       this.rider.update(dt, this.riderState());
       this.updateCamera(dt);
       this.sky.update(this.camera, focus.set(p.x, p.y, -p.d - 26));
@@ -164,7 +174,9 @@ export class Game {
 
     if (play) {
       for (const e of ev) {
-        if (e.type === 'jump') p.jump();
+        // on the Mergen range a tap or Space throws a snowball
+        if (e.type === 'shoot' || (e.type === 'jump' && this.aiming())) this.shoot(e);
+        else if (e.type === 'jump') p.jump();
         else if (e.type === 'trick') p.tryTrick(e.n);
       }
       p.grabHeld = this.input.grab;
@@ -181,7 +193,8 @@ export class Game {
       R.zone = zi;
     }
     const b = this.board();
-    const env = { base: ZONES[zi].base * b.speed * (R.swagT > 0 ? SWAG.speed : 1) * (R.turbo > 0 ? TURBO.speed : 1), turn: b.turn, air: b.air, stop: !play };
+    const h = this.hero();
+    const env = { base: ZONES[zi].base * b.speed * (R.swagT > 0 ? SWAG.speed : 1) * (R.turbo > 0 ? TURBO.speed : 1), turn: b.turn * h.turn, air: b.air, fall: h.fall, glide: h.glide, stop: !play };
 
     const d0 = p.d;
     const n = dt > 0.021 ? 2 : 1;
@@ -212,6 +225,8 @@ export class Game {
         p.invuln = Math.max(p.invuln, 0.3);
         this.fx.sparkle(p.x, p.y + 0.4, -p.d + 0.8, 1, 0.55, 0.2, 2, 0.7);
       }
+      // the Snow Maiden's glide leaves a trail of ice-blue flakes
+      if (p.grabbing && p.vy < 0 && p.light < 0.5) this.fx.sparkle(p.x, p.y + 0.6, -p.d + 0.6, 0.6, 0.9, 1, 1, 0.6);
       this.chase(dt, zi);
       this.eventTick(dt);
       if (R.swagT > 0) {
@@ -333,13 +348,14 @@ export class Game {
     const fail = !R.win;
     const timeBonus = delivery && !fail ? Math.round(Math.max(0, R.timeLeft) * SCORE.timeBonus) : 0;
     const archBonus = !fail && R.archAll && R.arches >= R.archAll ? SCORE.archAll : 0;
-    const total = Math.round(R.score + timeBonus + archBonus);
+    const hero = this.hero();
+    const total = Math.round((R.score + timeBonus + archBonus) * hero.score);
     const rank = fail ? '?' : RANKS[cfg.ranks.filter((x) => total >= x).length];
     const D = this.save.data;
     D.cookies += R.cookies;
     D.runs = (D.runs || 0) + 1;
     const letters = commit(D, R, this.modeId);
-    const record = !fail && this.save.addScore(this.modeId, total, rank);
+    const record = !fail && this.save.addScore(this.modeId, total, rank, hero.id);
     this.save.write();
     this.audio.rumble(0);
     const rows = [];
@@ -348,6 +364,7 @@ export class Game {
     rows.push([t('r_combo'), fmt(R.bestCombo)], [t('r_tricks'), fmt(R.bestTrick)], [t('r_cookies'), '+' + R.cookies]);
     if (delivery && !fail) rows.push([t('r_time'), '+' + fmt(timeBonus)]);
     if (archBonus) rows.push([t('r_archall'), '+' + fmt(archBonus)]);
+    if (hero.score !== 1) rows.push([t('hero_' + hero.id), '×' + hero.score]);
     for (const l of letters) rows.push([t('r_letter'), t('q_' + l.q, { n: fmt(l.n) })]);
     let title = t(delivery ? 'win' : R.reason === 'avalanche' ? 'lose_aval' : this.modeId === 'free' ? 'done_free' : 'done_trick');
     let desc = letters.length ? t('r_mail') : '';
@@ -438,4 +455,4 @@ export class Game {
   }
 }
 
-Object.assign(Game.prototype, rules, events);
+Object.assign(Game.prototype, rules, events, mergen);

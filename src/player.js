@@ -1,6 +1,6 @@
 import { PHYS, TRICK, TRICKS } from './config.js';
 import { clamp, damp, TAU } from './util.js';
-import { centerX, centerSlope, halfWidth, groundY, terrainY, rampAt } from './course.js';
+import { centerX, centerSlope, halfWidth, groundY, terrainY, rampAt, laneNear, laneU, laneWall } from './course.js';
 
 const ease = (p) => p * p * (3 - 2 * p);
 const AXES = TRICKS.map(({ axis: [x, y, z] }) => {
@@ -44,14 +44,38 @@ export class Player {
     this.brake = 0;
     this.crouch = 0;
     this.dive = false;
+    this.light = 1; // share of gravity on the way down
+    this.hop = null; // a throw from a fork kicker across onto the lane: { L, u0, t, T }
+    this.lane = null; // the lane whose shelf the rider is on
+  }
+
+  // A fork kicker throws the rider sideways onto the shelf of its lane: the
+  // flight is carried across so that it comes down in the middle of the lane.
+  hopOnto() {
+    const L = laneNear(this.d, this.d + 60);
+    if (!L) return;
+    const g = PHYS.airGravity;
+    let T = 2;
+    for (let s = 0.1; s < 4; s += 0.05) {
+      const d = this.d + this.v * s;
+      if (this.y + this.vy * s - 0.5 * g * s * s <= terrainY(centerX(d) + laneU(L, d), d)) {
+        T = s;
+        break;
+      }
+    }
+    this.hop = { L, u0: this.x - centerX(this.d), t: 0, T: T * 0.7 };
+  }
+
+  // a kicker under the board or close enough ahead that a press now is held for its lip
+  rampAhead() {
+    const reach = this.v * PHYS.launchWindow;
+    return rampAt(this.x, this.d) || rampAt(this.x, this.d + reach * 0.5) || rampAt(this.x, this.d + reach);
   }
 
   // On a kicker the press is held for the lip; on flat snow it is a hop.
   jump() {
     if (!this.grounded || this.crashT > 0) return false;
-    const reach = this.v * PHYS.launchWindow;
-    const r = rampAt(this.x, this.d) || rampAt(this.x, this.d + reach * 0.5) || rampAt(this.x, this.d + reach);
-    if (r) {
+    if (this.rampAhead()) {
       this.armT = 0;
       return true;
     }
@@ -62,10 +86,15 @@ export class Player {
   }
 
   // seconds until the snow, by stepping the arc ahead
+  // (up to the top of the arc at full gravity, then down at the rider's own)
   timeToLand() {
     const g = this.ramp ? PHYS.airGravity : PHYS.gravity;
+    const up = Math.max(0, this.vy / g);
+    const top = this.y + this.vy * up - 0.5 * g * up * up;
+    const v1 = this.vy - g * up;
     for (let s = 0.04; s < 4; s += 0.04) {
-      if (this.y + this.vy * s - 0.5 * g * s * s <= groundY(this.x + this.vx * s, this.d + this.v * s)) return s;
+      const y = s <= up ? this.y + this.vy * s - 0.5 * g * s * s : top + v1 * (s - up) - 0.5 * g * this.light * (s - up) ** 2;
+      if (y <= groundY(this.x + this.vx * s, this.d + this.v * s)) return s;
     }
     return 4;
   }
@@ -155,6 +184,26 @@ export class Player {
     this.lean = clamp((this.vx - carry) / PHYS.maxLateral, -1, 1);
     this.x += this.vx * dt;
     this.d += this.v * dt;
+    const H = this.hop;
+    if (H) {
+      H.t += dt;
+      const nx = centerX(this.d) + H.u0 + (laneU(H.L, this.d) - H.u0) * ease(Math.min(1, H.t / H.T));
+      this.vx += (nx - this.x) / dt; // what the carry adds, so the board turns toward the lane
+      this.x = nx;
+    }
+    // the wall along a shelf: from the piste the only way up is the hop
+    const W = laneWall(this.d);
+    if (this.lane && (this.d > this.lane.d + this.lane.len || (this.x - centerX(this.d)) * this.lane.side < halfWidth(this.d))) this.lane = null;
+    if (W && !H && this.lane !== W) {
+      const e = halfWidth(this.d) - 1.2;
+      if ((this.x - centerX(this.d)) * W.side > e) {
+        this.x = centerX(this.d) + W.side * e;
+        if (this.vx * W.side > 0) {
+          this.vx = -W.side * 3;
+          this.on.bump();
+        }
+      }
+    }
 
     const u = this.x - centerX(this.d);
     const hw = halfWidth(this.d, u < 0 ? -1 : 1);
@@ -190,6 +239,7 @@ export class Player {
             this.launchQ = this.armT <= 0.16 ? 2 : 1;
             this.vy += PHYS.perfectLaunch * (this.launchQ === 2 ? 1 : 0.5);
           }
+          if (lip.hop) this.hopOnto();
         }
         this.armT = -1;
         this.onRamp = null;
@@ -208,7 +258,9 @@ export class Player {
       }
     } else {
       this.airT += dt;
-      this.vy -= (this.ramp ? PHYS.airGravity : PHYS.gravity) * dt;
+      // a lighter rider comes down slower than she went up, slower still in a grab
+      this.light = env.fall * (this.grabbing ? env.glide : 1);
+      this.vy -= (this.ramp ? PHYS.airGravity : PHYS.gravity) * (this.vy < 0 ? this.light : 1) * dt;
       this.y += this.vy * dt;
       const tr = this.trick;
       // with no trick turning, the stick held up is a tuck: speed for the landing
@@ -250,6 +302,11 @@ export class Player {
   land(gy) {
     this.y = gy;
     this.grounded = true;
+    if (this.hop) {
+      const L = this.hop.L;
+      this.hop = null;
+      if ((this.x - centerX(this.d)) * L.side > halfWidth(this.d)) this.lane = L;
+    }
     this.grabbing = false;
     this.dive = false;
     const tr = this.trick;

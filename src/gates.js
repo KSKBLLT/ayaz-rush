@@ -41,6 +41,15 @@ export const archMark = () => put(octa(0.45, GOLD, 0xfff3a8), 0, 0, 0, 0, 0, 0, 
 
 // The crown of a yurt stood on edge: a gold rim with the pole ends around
 // it. The hoop to fly through in the shanyrak mini-game.
+// a target of the Mergen range: red and cream rings round a gold eye, facing up the piste
+export const target = () =>
+  merge([
+    put(cyl(0.95, 0.95, 0.12, 16, RED), 0, 0, 0, Math.PI / 2),
+    put(cyl(0.72, 0.72, 0.16, 16, CREAM), 0, 0, 0, Math.PI / 2),
+    put(cyl(0.5, 0.5, 0.2, 16, RED), 0, 0, 0, Math.PI / 2),
+    put(cyl(0.25, 0.25, 0.24, 16, GOLD), 0, 0, 0, Math.PI / 2),
+  ]);
+
 export const RING = 4.3;
 export function shanyrak() {
   const parts = [torus(RING, 0.34, GOLD)];

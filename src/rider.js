@@ -1,20 +1,14 @@
 import * as THREE from 'three';
-import { box, cyl, cone, ball, torus, put, merge } from './geo.js';
+import { box, put, merge } from './geo.js';
 import { damp, lerp } from './util.js';
+import { LOOKS } from './heroes.js';
 
-// Ayaz Ata on a snowboard: a red coat with white fur and gold ornament, a
-// borik with goggles pushed up on its brim, a beard down to the chest and a
-// gift sack on the back.
+// A rider on a snowboard. The figure is one set of jointed parts; which hero
+// it is (heroes.js) decides only the geometry those parts wear.
 // Body space: front is +Z, the lead foot is +X. The body stands sideways on
 // the board, so body +X is the direction of travel.
-const RED = 0xe23b2e;
-const RED_D = 0xb1302a;
-const FUR = 0xfdfdff;
-const FUR_D = 0xd5def5;
-const N = 12; // sides of every round part
-const SKIN = 0xe8b48a;
 const NAVY = 0x171a46;
-const GOLD = 0xffc531;
+const EMPTY = new THREE.BufferGeometry();
 const Y = new THREE.Vector3(0, 1, 0);
 const a3 = new THREE.Vector3();
 const b3 = new THREE.Vector3();
@@ -66,102 +60,34 @@ export class Rider {
     this.body.position.y = 0.06;
     this.inner.add(this.body);
 
-    const m = (g, mat = matLit) => {
-      const mesh = new THREE.Mesh(g, mat);
-      this.body.add(mesh);
+    const m = (mat = matLit, to = this.body) => {
+      const mesh = new THREE.Mesh(EMPTY, mat);
+      to.add(mesh);
       return mesh;
     };
-    // Limbs are one unit long and get stretched between their joints, so
-    // what sits on them (a cuff, a gold band) is given in shares of the bone.
-    const seg = (r0, r1, a, b = a) => cyl(r0, r1, 1, N, a, b);
-    const sleeve = () => merge([seg(0.118, 0.105, RED, RED_D), put(cyl(0.135, 0.135, 0.26, N, FUR_D, FUR), 0, 0.37, 0), put(cyl(0.123, 0.12, 0.07, N, GOLD), 0, 0.17, 0)]);
-    const mitten = () => merge([put(ball(0.118, NAVY, 0x2a2f7a), 0, 0, 0, 0, 0, 0, 1, 1.1, 0.85), put(ball(0.052, NAVY, 0x2a2f7a), 0, 0.03, 0.1)]);
-    const pair = (f) => [m(f()), m(f())];
-    this.thigh = pair(() => seg(0.125, 0.145, RED_D, RED));
-    this.shin = pair(() => seg(0.142, 0.122, RED, RED_D));
-    this.knee = pair(() => ball(0.142, RED_D, RED));
-    this.upper = pair(() => seg(0.1, 0.118, RED));
-    this.fore = pair(sleeve);
-    this.elbow = pair(() => ball(0.116, RED_D, RED));
-    this.hand = pair(mitten);
-    // felt boots with a fur top, strapped to the board
-    this.boot = pair(() =>
-      merge([
-        put(cyl(0.125, 0.135, 0.24, N, 0x1c1c22, 0x33384f), 0, 0.03, -0.03),
-        put(ball(0.15, 0x1c1c22, 0x33384f), 0, -0.06, 0.05, 0, 0, 0, 0.92, 0.62, 1.45),
-        put(cyl(0.15, 0.15, 0.08, N, FUR_D, FUR), 0, 0.15, -0.03),
-        put(box(0.3, 0.06, 0.1, NAVY), 0, -0.02, 0.07),
-      ])
-    );
+    const pair = () => [m(), m()];
+    this.thigh = pair();
+    this.shin = pair();
+    this.knee = pair();
+    this.upper = pair();
+    this.fore = pair();
+    this.elbow = pair();
+    this.hand = pair();
+    this.boot = pair();
     this.boot[0].position.set(0.27, 0.12, 0.02);
     this.boot[1].position.set(-0.27, 0.12, 0.02);
-
-    // the skirt of the coat: fur hem, a gold band with diamonds above it
-    const skirt = [
-      put(cyl(0.29, 0.37, 0.3, N, RED_D, RED), 0, -0.11, 0),
-      put(cyl(0.385, 0.39, 0.08, N, FUR_D, FUR), 0, -0.27, 0),
-      put(cyl(0.356, 0.364, 0.03, N, GOLD), 0, -0.2, 0),
-      put(box(0.08, 0.3, 0.03, FUR), 0, -0.11, 0.335, -0.26),
-    ];
-    for (let k = 0; k < 10; k++) {
-      const a = ((k + 0.5) / 10) * Math.PI * 2;
-      skirt.push(put(put(box(0.05, 0.05, 0.02, GOLD), 0, 0, 0, 0, 0, Math.PI / 4), Math.sin(a) * 0.342, -0.135, Math.cos(a) * 0.342, 0, a));
-    }
-    this.pelvis = m(merge(skirt));
-
+    this.pelvis = m();
     this.torso = new THREE.Group();
     this.body.add(this.torso);
-    const torso = merge([
-      // a round belly under the coat, fur down the front, a sash with a buckle
-      put(ball(1, RED_D, RED, 14, 10), 0, 0.3, 0, 0, 0, 0, 0.33, 0.38, 0.31),
-      put(ball(1, FUR_D, FUR, 8, 10), 0, 0.3, 0.014, 0, 0, 0, 0.065, 0.385, 0.312),
-      put(cyl(0.308, 0.302, 0.085, N, NAVY, 0x2a2f7a), 0, 0.13, 0, 0, 0, 0, 1, 1, 0.94),
-      put(box(0.13, 0.11, 0.03, GOLD), 0, 0.13, 0.285),
-      put(box(0.07, 0.05, 0.035, NAVY), 0, 0.13, 0.29),
-      // fur collar, shoulders
-      put(put(torus(0.19, 0.085, FUR), 0, 0, 0, Math.PI / 2), 0, 0.61, 0),
-      put(ball(0.145, RED_D, RED), 0.3, 0.5, 0),
-      put(ball(0.145, RED_D, RED), -0.3, 0.5, 0),
-      // gift sack on a strap across the chest
-      put(ball(0.3, 0xb98a4e, 0xd9b178, 10, 7), 0, 0.3, -0.42, 0, 0, 0, 1, 1.15, 0.85),
-      put(cone(0.11, 0.17, 7, 0xd9b178), 0, 0.7, -0.42),
-      put(cyl(0.09, 0.09, 0.045, 7, GOLD), 0, 0.62, -0.42),
-      put(box(0.13, 0.13, 0.02, RED), 0.08, 0.26, -0.672, 0, 0.2, 0.3),
-      put(put(torus(0.345, 0.026, 0x8a6a3c), 0, 0, 0, Math.PI / 2), 0, 0.32, 0, 0, 0, 0.9, 1, 1, 0.93),
-    ]);
-    this.torso.add(new THREE.Mesh(torso, matLit));
-
+    this.torsoMesh = m(matLit, this.torso);
     this.head = new THREE.Group();
     this.head.position.y = 0.8;
     this.torso.add(this.head);
-    const both = (f) => [f(1), f(-1)];
-    const head = merge([
-      ball(0.23, SKIN, 0xf2c8a0, 12, 9),
-      put(ball(0.055, 0xdf8f73), 0, -0.02, 0.228),
-      ...both((s) => put(ball(0.06, 0xee9f88), s * 0.12, -0.035, 0.172)),
-      // dark eyes under bushy brows
-      ...both((s) => put(ball(0.03, 0x1c1c22), s * 0.085, 0.045, 0.208)),
-      ...both((s) => put(ball(0.05, FUR), s * 0.092, 0.105, 0.2, 0, 0, s * 0.28, 1.5, 0.55, 0.7)),
-      // the beard lies on the chest; whiskers up to the hat, a moustache, hair behind
-      put(ball(1, FUR_D, FUR, 10, 8), 0, -0.2, 0.13, 0.2, 0, 0, 0.21, 0.25, 0.14),
-      put(cone(0.15, 0.3, 8, FUR, FUR_D), 0, -0.37, 0.15, Math.PI),
-      ...both((s) => put(ball(0.1, FUR_D, FUR), s * 0.175, -0.06, 0.08, 0, 0, 0, 0.7, 1.4, 1)),
-      ...both((s) => put(ball(0.07, FUR), s * 0.072, -0.088, 0.205, 0, 0, s * -0.5, 1.5, 0.7, 0.8)),
-      put(ball(0.215, FUR_D, FUR), 0, -0.04, -0.06, 0, 0, 0, 1.05, 0.9, 1),
-      // borik: a fur brim, a red crown with a gold band
-      put(cyl(0.262, 0.262, 0.13, N, FUR_D, FUR), 0, 0.17, 0),
-      put(cyl(0.165, 0.238, 0.2, N, RED_D, RED), 0, 0.33, 0),
-      put(cyl(0.243, 0.24, 0.035, N, GOLD), 0, 0.255, 0),
-      // goggles pushed up on the brim
-      put(cyl(0.268, 0.268, 0.05, N, NAVY), 0, 0.18, 0),
-      ...both((s) => put(box(0.15, 0.115, 0.05, 0x1c1c22), s * 0.078, 0.18, 0.245, 0, s * 0.3)),
-    ]);
-    this.head.add(new THREE.Mesh(head, matLit));
-    this.head.add(new THREE.Mesh(merge(both((s) => put(box(0.12, 0.08, 0.05, 0xff7a1a, 0xffe08a), s * 0.08, 0.18, 0.258, 0, s * 0.3))), matGlow));
+    this.headMesh = m(matLit, this.head);
+    this.glowMesh = m(matGlow, this.head);
     this.hatTip = new THREE.Group();
-    this.hatTip.position.set(0, 0.42, 0);
-    this.hatTip.add(new THREE.Mesh(merge([put(cyl(0.06, 0.165, 0.3, N, RED), 0, 0.14, 0), put(ball(0.1, FUR_D, FUR), 0, 0.33, 0)]), matLit));
     this.head.add(this.hatTip);
+    this.tipMesh = m(matLit, this.hatTip);
 
     this.root.traverse((o) => o.isMesh && (o.castShadow = true));
 
@@ -172,7 +98,29 @@ export class Rider {
     // animated pose values
     this.p = { hip: 0.84, lean: 0.1, twist: 0.5, headY: 0.7, roll: 0, pitch: 0, yaw: 0, lx: 0.6, ly: 1.1, lz: 0.15, rx: -0.6, ry: 1.1, rz: 0.12 };
     this.joint = new THREE.Vector3();
-    this.setBoard({ top: RED, stripe: 0xfff3dc, base: NAVY });
+    this.setHero('ayaz');
+    this.setBoard({ top: 0xe23b2e, stripe: 0xfff3dc, base: NAVY });
+  }
+
+  // dresses the same skeleton as another hero
+  setHero(id) {
+    if (this.hero === id || !LOOKS[id]) return;
+    this.hero = id;
+    const L = LOOKS[id]();
+    const old = new Set();
+    const wear = (mesh, geo) => {
+      if (mesh.geometry !== EMPTY) old.add(mesh.geometry);
+      mesh.geometry = geo;
+    };
+    for (const k of ['thigh', 'shin', 'knee', 'upper', 'fore', 'elbow', 'hand', 'boot']) for (const mesh of this[k]) wear(mesh, L[k]);
+    wear(this.pelvis, L.pelvis);
+    wear(this.torsoMesh, L.torso);
+    wear(this.headMesh, L.head);
+    wear(this.glowMesh, L.glow);
+    wear(this.tipMesh, L.tip);
+    this.hatTip.position.set(...L.tipAt);
+    this.tipK = L.tipK;
+    old.forEach((g) => g.dispose());
   }
 
   setBoard(b) {
@@ -296,7 +244,7 @@ export class Rider {
     }
 
     const flutter = Math.sin(t * 13) * 0.12 * s.speedN;
-    this.hatTip.rotation.set(-0.5 - s.speedN * 0.7 + flutter - (s.air ? 0.2 : 0), 0, flutter * 0.5);
+    this.hatTip.rotation.set(this.tipK * (-0.5 - s.speedN * 0.7 + flutter - (s.air ? 0.2 : 0)), 0, flutter * 0.5);
 
     const h = s.y - s.ground;
     this.shadow.position.set(s.x, s.ground + 0.08, s.z);

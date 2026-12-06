@@ -107,6 +107,7 @@ export const events = {
     if (!E) return;
     const inLane = p.d > E.d && p.d < E.d + E.len && (p.x - centerX(p.d)) * E.side > halfWidth(p.d) + 0.7;
     if (inLane) E.seen = true;
+    if (E.type === 'mergen') this.rangeTick(E, this.rdt || dt);
     if (E.type === 'baige') {
       const r = this.world.rival.userData;
       if (E.st === 0 && inLane && p.d >= E.start) {
@@ -152,6 +153,7 @@ export const events = {
     const p = this.player;
     const R = this.run;
     const E = R.ev;
+    if (E && E.type === 'mergen' && E.st === 1) return t('evh_shoot' + (this.input.usesKeys ? '_k' : ''), { n: E.hits, m: E.total, s: Math.ceil(E.clock) });
     if (E && p.d < E.d + 60) return t('evh_' + E.type, { s: t(E.side > 0 ? 'to_right' : 'to_left') });
     if (E && E.type === 'baige' && E.st === 1) return t('evh_race' + (this.input.usesKeys ? '_k' : ''));
     const f = this.findInfo();
@@ -173,14 +175,16 @@ export const events = {
   aim() {
     const p = this.player;
     const E = this.run.ev;
-    if (E && !this.noLane && p.d > E.d + 8 && p.d < E.d + E.len - 44) {
+    const ramp0 = nextRamp(p.d, 70);
+    if (E && !this.noLane && ramp0 && ramp0.hop) return ramp0.x;
+    if (E && !this.noLane && p.lane === E && p.d < E.d + E.len - 44) {
       if (E.type === 'asyk') for (const c of this.world.near(p.d, 0, 30)) for (const g of c.targets) if (!g.dead && g.d > p.d + 1 && g.d - p.d < 24) return g.x;
       const k = E.type === 'ring' && nextRamp(p.d - 16, 76, true);
       return k ? k.x : centerX(p.d + 12) + laneU(E, p.d + 12);
     }
     const f = (this.world.chunks.get(this.run.findI) || {}).find;
     if (f && !f.taken && f.d > p.d && f.d - p.d < 45) return f.x;
-    const ramp = nextRamp(p.d, 70);
+    const ramp = ramp0 && !ramp0.hop ? ramp0 : null;
     for (const c of this.world.near(p.d, 0, 60)) for (const a of c.arches) if (!a.done && a.d > p.d && a.d - p.d < 50) return ramp && ramp.d < a.d ? ramp.x : a.x;
     return ramp ? ramp.x : null;
   },

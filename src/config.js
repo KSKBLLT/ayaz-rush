@@ -66,6 +66,7 @@ export const SCORE = {
   asyk: 300, // an asyk knocked over
   ring: 2000, // a shanyrak flown through
   baige: 4000, // the sleigh race won
+  mergen: 350, // a target of the Mergen range knocked off its post
   evAll: 2500, // a mini-game cleared to the last target
   evCookies: 8, // and the cookies that come with it
   found: 1000, // the lost thing of a letter picked up
@@ -116,6 +117,17 @@ export const MODES = {
   trick: { len: Infinity, time: 90, palette: 'night', ranks: [30000, 90000, 200000, 400000] },
 };
 export const MODE_IDS = ['delivery', 'free', 'trick'];
+
+// Ayaz Ata and Akshakar, the Snow Maiden. She is lighter: she comes down
+// slower than she goes up (fall), a grab held on the way down is a glide
+// (glide), and she turns sharper. Her night is the hard one: the avalanche
+// runs faster, the arches are narrower and more stands in the way (hard),
+// and there are more gifts to hand out. Her longer flights already pay in
+// tricks, so score stays at 1.
+export const HEROES = [
+  { id: 'ayaz', fall: 1, glide: 1, turn: 1, aval: 1, quota: 0, hard: false, score: 1 },
+  { id: 'snow', fall: 0.85, glide: 0.55, turn: 1.12, aval: 1.04, quota: 5, hard: true, score: 1 },
+];
 
 export const BOARDS = [
   { id: 'classic', price: 0, speed: 1, turn: 1, air: 1, top: 0xe23b2e, stripe: 0xfff3dc, base: 0x171a46 },

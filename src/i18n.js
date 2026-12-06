@@ -7,6 +7,10 @@ const S = {
   ru: {
     sub: 'Шымбулак · в ночь на 2027',
     play: 'Играть', mode: 'Режим', music: 'Музыка', board: 'Доска', records: 'Рекорды', lang: 'Язык',
+    hero: 'Герой', hero_ayaz: 'Аяз Ата', hero_snow: 'Снегурочка',
+    hd_ayaz: 'Аяз Ата везёт подарки сам. Обычная ночь.',
+    hd_snow: 'Снегурочка легче Аяза: дольше держится в воздухе, а грэб на спуске становится планированием. Её ночь труднее: лавина быстрее, арки уже, на трассе теснее, подарков на 5 больше.',
+    h_glide: 'Держи второй палец на спуске: Снегурочка планирует', h_glide_k: 'Держи Пробел на спуске: Снегурочка планирует',
     m_delivery: 'Доставка', m_free: 'Фрирайд', m_trick: 'Трюк-атака',
     d_delivery: 'Через три минуты лавина сойдёт на Медеу. Трюк с трамплина отправляет подарок в дом. Пройди арки и будь в деревне раньше лавины.',
     d_free: 'Без часов и без финиша. Лавина идёт всё быстрее: сколько продержишься?',
@@ -51,6 +55,10 @@ const S = {
   kk: {
     sub: 'Шымбұлақ · 2027 жылға қараған түн',
     play: 'Ойнау', mode: 'Режим', music: 'Музыка', board: 'Тақтай', records: 'Рекордтар', lang: 'Тіл',
+    hero: 'Кейіпкер', hero_ayaz: 'Аяз Ата', hero_snow: 'Ақшақар',
+    hd_ayaz: 'Аяз Ата сыйлықтарды өзі апарады. Әдеттегі түн.',
+    hd_snow: 'Ақшақар Аяздан жеңіл: ауада ұзағырақ қалады, ал түсіп келе жатқандағы грэб қалықтауға айналады. Оның түні қиынырақ: көшкін жылдам, аркалар тар, трасса тығыз, сыйлық 5-еуі артық.',
+    h_glide: 'Түсіп келе жатқанда екінші саусақты ұста: Ақшақар қалықтайды', h_glide_k: 'Түсіп келе жатқанда бос орын пернесін ұста: Ақшақар қалықтайды',
     m_delivery: 'Жеткізу', m_free: 'Фрирайд', m_trick: 'Трюк-шабуыл',
     d_delivery: 'Үш минуттан соң көшкін Медеуге жетеді. Трамплиндегі трюк үйге сыйлық жібереді. Аркалардан өтіп, ауылға көшкіннен бұрын жет.',
     d_free: 'Сағат та, мәре де жоқ. Көшкін үдей береді: қанша шыдайсың?',
@@ -95,6 +103,10 @@ const S = {
   en: {
     sub: 'Shymbulak · New Year night 2027',
     play: 'Play', mode: 'Mode', music: 'Music', board: 'Board', records: 'Records', lang: 'Language',
+    hero: 'Rider', hero_ayaz: 'Ayaz Ata', hero_snow: 'Snow Maiden',
+    hd_ayaz: 'Ayaz Ata carries the gifts himself. A normal night.',
+    hd_snow: 'The Snow Maiden is lighter than Ayaz: she stays in the air longer, and a grab on the way down becomes a glide. Her night is harder: a faster avalanche, narrower arches, a busier piste, 5 more gifts.',
+    h_glide: 'Hold a second finger on the way down: the Snow Maiden glides', h_glide_k: 'Hold Space on the way down: the Snow Maiden glides',
     m_delivery: 'Delivery', m_free: 'Free ride', m_trick: 'Trick attack',
     d_delivery: 'In three minutes the avalanche comes down on Medeu. A trick off a kicker sends a gift to a house. Ride the arches and reach the village first.',
     d_free: 'No clock, no finish line. The avalanche keeps getting faster: how long can you last?',

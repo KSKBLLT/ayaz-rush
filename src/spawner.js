@@ -1,5 +1,6 @@
 import { CHUNK, MODES, ZONES } from './config.js';
 import { rng, clamp, lerp } from './util.js';
+import { halfWidth } from './course.js';
 
 // Pure data: which obstacles, kickers, houses and pickups a chunk holds.
 // Positions use u (metres from the piste centreline) and d (metres downhill).
@@ -21,7 +22,7 @@ export function difficulty(d, modeId) {
 // A fork with a mini-game in its side lane. Delivery has two, free ride has
 // one every 1300 m. opts.want: the mini-game a letter in hand asks for; it
 // comes first, the others follow in turn.
-export const EVENTS = ['asyk', 'ring', 'baige'];
+export const EVENTS = ['asyk', 'ring', 'baige', 'mergen'];
 export const LANE = { len: 216, w: 14, chunks: 3 };
 export function eventAt(i, modeId, seed, opts = {}) {
   if (modeId === 'trick') return null;
@@ -38,8 +39,8 @@ export function eventAt(i, modeId, seed, opts = {}) {
     i0 = 9 + k * 16;
   }
   if (i < i0 || i >= i0 + LANE.chunks) return null;
-  const base = opts.want ? EVENTS.indexOf(opts.want) : rng(seed * 71 + 5).int(0, 2);
-  return { type: EVENTS[(base + k) % 3], i0, part: i - i0, side: rng(seed * 71 + k * 1013 + 9).chance(0.5) ? 1 : -1 };
+  const base = opts.want ? EVENTS.indexOf(opts.want) : rng(seed * 71 + 5).int(0, EVENTS.length - 1);
+  return { type: EVENTS[(base + k) % EVENTS.length], i0, part: i - i0, side: rng(seed * 71 + k * 1013 + 9).chance(0.5) ? 1 : -1 };
 }
 
 // Arches to ride through. A delivery has exactly MODES.delivery.arches of
@@ -56,7 +57,7 @@ const room = (i, modeId, seed, opts) => {
 };
 const memo = { key: '', two: null, find: -1 };
 function layout(modeId, seed, opts) {
-  const key = modeId + '|' + seed + '|' + (opts.want || '');
+  const key = modeId + '|' + seed + '|' + (opts.want || '') + (opts.hard ? '|hard' : '');
   if (memo.key === key) return memo;
   const end = MODES.delivery.len / CHUNK;
   let one = 0;
@@ -100,8 +101,9 @@ export function chunkKind(i, modeId, seed) {
   const zone = zoneIndex(i * CHUNK, modeId);
   const rampChance = modeId === 'trick' ? 0.7 : 0.44 + (zone === 1 ? 0.1 : 0);
   if (v >= rampChance) return 'mix';
-  // a kicker at the mouth of a fork would throw the rider past the lane
-  const e = eventAt(i, modeId, seed);
+  // a kicker at the mouth of a fork would throw the rider past the lane, and
+  // a flight off one just before it would come down on the fork kicker
+  const e = eventAt(i, modeId, seed) || eventAt(i + 1, modeId, seed);
   if (e && !e.part) return 'mix';
   // the flight off a big kicker ends in the next chunk, so that one starts clear
   if ((modeId === 'delivery' && i === 4) || chunkKind(i - 1, modeId, seed) === 'bigramp') return 'mix';
@@ -145,7 +147,7 @@ function spot(P, u, d, w, lo = w / 2 - 13, hi = 13 - w / 2, shifts = [0, -4, 4, 
 const tails = { key: '', at: new Map() };
 const REACH = 0.3;
 function chain(P, i, modeId, seed, pool, opts) {
-  const key = modeId + '|' + seed + '|' + (opts.want || '');
+  const key = modeId + '|' + seed + '|' + (opts.want || '') + (opts.hard ? '|hard' : '');
   if (tails.key !== key) {
     tails.key = key;
     tails.at.clear();
@@ -169,7 +171,8 @@ export function planChunk(i, modeId, seed, pool = ['milk'], opts = {}) {
   const d0 = i * CHUNK;
   const r = rng(seed * 131 + i * 7919 + 17);
   const zone = zoneIndex(d0, modeId);
-  const diff = difficulty(d0, modeId);
+  // the Snow Maiden's night is a quarter further along in how hard it is
+  const diff = Math.min(1, difficulty(d0, modeId) + (opts.hard ? 0.25 : 0));
   const cookie = (u, d, h = 0) => P.cookies.push({ u, d, h });
   const obst = (type, u, d, w) => P.obstacles.push({ type, u, d, w });
   const kinds = OBST[zone];
@@ -182,7 +185,7 @@ export function planChunk(i, modeId, seed, pool = ['milk'], opts = {}) {
   // Arches narrow as the run goes on. want: where the chunk would like one,
   // in riding order; the count decides how many of them stand.
   const want = [];
-  const aw = Math.round(lerp(9.5, 6.5, diff) * 2) / 2;
+  const aw = Math.round(lerp(9.5, 6.5, diff) * 2) / 2 - (opts.hard ? 0.5 : 0);
   const arches = () => {
     const n = archCount(i, modeId, seed, opts);
     // back from a fork, or maybe still in the air off the last kicker: the arch stands late
@@ -247,7 +250,12 @@ export function planChunk(i, modeId, seed, pool = ['milk'], opts = {}) {
         // a flight may end here, or the rider is on the way into a lane: the
         // arch stands late on the line, or early on the side of the lane
         const late = pattern.open(P, ds, r, diff, cookie, obst, type).slice(2);
-        want.push(mouth ? [P.event.side * 8, d0 + 6] : late);
+        if (mouth) {
+          // the kicker that throws the rider across onto the shelf of the lane, an arch in front of it
+          const ku = P.event.side * (halfWidth(d0 + 14) - 5);
+          P.ramps.push({ u: ku, d: d0 + 8, len: 12, w: 7, h: 3.2, big: false, hop: P.event.side });
+          want.push([ku, d0 + 3]);
+        } else want.push(late);
         continue;
       }
       const w = { open: 1.5 - diff, slalom: 1, wall: 0.3 + diff * 0.7, cluster: 0.7, hop: 0.45, power: 0.25 };
