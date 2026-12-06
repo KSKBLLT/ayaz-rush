@@ -4,6 +4,8 @@
 
 **Играть:** https://kskbllt.github.io/ayaz-rush/
 
+**Презентация:** [docs/AYAZ-RUSH.pdf](docs/AYAZ-RUSH.pdf)
+
 Рождественский геймдев-хакатон, твист «Три минуты».
 
 ## Как играть
